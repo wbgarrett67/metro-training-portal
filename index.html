@@ -9937,6 +9937,9 @@ const BOOK_SRC = [
   {k:"matrix_ivans",       label:"Matrix + IVANS"},
   {k:"statements",         label:"Statements"}];
 
+let BOOK_OFFICE = "";   // "" = all locations
+const BOOK_OFFICES = ["S May","SW 59th St.","N Penn","Meridian","Tulsa Harvard","Tulsa Garnett","Other books"];
+
 function mgrBook(){
   const body = $("#mgrBody");
   if(!BOOK){ body.innerHTML = `<div class="card fin-pad"><div class="empty">Loading…</div></div>`; return; }
@@ -9946,7 +9949,16 @@ function mgrBook(){
      (carrier, active policies, annual premium, share). No sources or method notes on screen.
      Styled inline on purpose: the Portal's "num" class is a pill badge, not a numeric cell,
      and using it broke the first version of this table. */
-  const all = BOOK.carriers || [], tot = BOOK.totals || {};
+  /* Location drop-down, added November 30, 2026. Each carrier's best estimate is split across offices by
+     that carrier's office mix in the Agency Matrix snapshot (book_estimate returns it as c.offices).
+     Inner City counts as S May; closed offices, the Pilot/Escort container and former producers are
+     "Other books". For one office, the table re-ranks that office's carriers and totals them. */
+  const off = BOOK_OFFICE;
+  const pick = c => off ? ((c.offices||{})[off] || {policies:0, premium:0}) : c;
+  const all = (BOOK.carriers || []).map(c => ({...c, policies:+pick(c).policies||0, premium:+pick(c).premium||0}))
+    .filter(c => c.policies > 0 || c.premium > 0).sort((a,b) => b.premium - a.premium);
+  const tot = off ? {policies: all.reduce((a,c)=>a+c.policies,0), premium: all.reduce((a,c)=>a+c.premium,0)}
+                  : (BOOK.totals || {});
   const TOP = 9;
   const top = all.slice(0, TOP), rest = all.slice(TOP);
   const sum = (arr, f) => arr.reduce((a,c)=>a+(+f(c)||0),0);
@@ -9967,7 +9979,13 @@ function mgrBook(){
 
   body.innerHTML = `
     <div class="card fin-pad">
-      <p class="fin-h">Book of Business</p>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;max-width:760px">
+        <p class="fin-h" style="margin:0">Book of Business</p>
+        <select id="bookOffice" style="width:auto;min-width:190px;padding:7px 10px;border:1px solid var(--line-2);border-radius:6px;font-size:14px;background:#fff;color:var(--ink)">
+          <option value="">All locations</option>
+          ${BOOK_OFFICES.map(o => `<option value="${esc(o)}"${o===off ? " selected" : ""}>${esc(o)}</option>`).join("")}
+        </select>
+      </div>
       <div style="overflow-x:auto;margin-top:12px">
         <table style="width:100%;max-width:760px;border-collapse:collapse;border:1px solid var(--line);border-radius:8px;overflow:hidden">
           <thead><tr>
@@ -9977,9 +9995,10 @@ function mgrBook(){
             <th style="${TH};text-align:right">Share of premium</th></tr></thead>
           <tbody>
             ${top.map((c,i) => row(name(c), c.policies, c.premium, i)).join("")}
+            ${!all.length ? `<tr><td colspan="4" style="${TD};color:var(--ink-3)">No policies for this location.</td></tr>` : ""}
             ${rest.length ? row(`All other carriers (${rest.length})`, sum(rest,c=>c.policies), sum(rest,c=>c.premium), top.length) : ""}
             <tr style="background:var(--gold-soft)">
-              <td style="${TD};font-weight:700;border-top:2px solid var(--gold)">Total</td>
+              <td style="${TD};font-weight:700;border-top:2px solid var(--gold)">${off ? esc(off) + " total" : "Total"}</td>
               <td style="${TD}${R};font-weight:700;border-top:2px solid var(--gold)">${num(tot.policies)}</td>
               <td style="${TD}${R};font-weight:700;border-top:2px solid var(--gold)">${money0(tot.premium)}</td>
               <td style="${TD}${R};font-weight:700;border-top:2px solid var(--gold)">100%</td></tr>
@@ -9987,6 +10006,9 @@ function mgrBook(){
         </table>
       </div>
     </div>`;
+
+  const sel = $("#bookOffice");
+  if(sel) sel.addEventListener("change", () => { BOOK_OFFICE = sel.value; mgrBook(); });
 }
 
 let HEALTH = null;
