@@ -9938,7 +9938,10 @@ const BOOK_SRC = [
   {k:"statements",         label:"Statements"}];
 
 let BOOK_OFFICE = "";   // "" = all locations
-const BOOK_OFFICES = ["S May","SW 59th St.","N Penn","Meridian","Tulsa Harvard","Tulsa Garnett","Other books"];
+const BOOK_OFFICES = ["S May","SW 59th St.","N Penn","Meridian","Tulsa Harvard","Tulsa Garnett"];   // active offices, in this order
+/* Closed offices, the Pilot/Escort book, former producers and "Unassigned" are not listed here: the drop-down
+   builds them from the data (largest first, Unassigned last), so a new book appears without a Portal change.
+   Split out of a single "Other books" entry November 30, 2026, at Braden's request. */
 
 function mgrBook(){
   const body = $("#mgrBody");
@@ -9983,7 +9986,18 @@ function mgrBook(){
         <p class="fin-h" style="margin:0">Book of Business</p>
         <select id="bookOffice" style="width:auto;min-width:190px;padding:7px 10px;border:1px solid var(--line-2);border-radius:6px;font-size:14px;background:#fff;color:var(--ink)">
           <option value="">All locations</option>
-          ${BOOK_OFFICES.map(o => `<option value="${esc(o)}"${o===off ? " selected" : ""}>${esc(o)}</option>`).join("")}
+          <optgroup label="Active offices">
+            ${BOOK_OFFICES.map(o => `<option value="${esc(o)}"${o===off ? " selected" : ""}>${esc(o)}</option>`).join("")}
+          </optgroup>
+          ${(() => {
+            const tally = {};
+            (BOOK.carriers || []).forEach(c => Object.entries(c.offices || {}).forEach(([k,v]) => {
+              if(!BOOK_OFFICES.includes(k)) tally[k] = (tally[k]||0) + (+v.policies||0); }));
+            const other = Object.keys(tally).filter(k => k !== "Unassigned" && tally[k] > 0).sort((a,b) => tally[b] - tally[a]);
+            if("Unassigned" in tally) other.push("Unassigned");
+            return other.length ? `<optgroup label="Closed offices and other books">${
+              other.map(o => `<option value="${esc(o)}"${o===off ? " selected" : ""}>${esc(o)}</option>`).join("")}</optgroup>` : "";
+          })()}
         </select>
       </div>
       <div style="overflow-x:auto;margin-top:12px">
