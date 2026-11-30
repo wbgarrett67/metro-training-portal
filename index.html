@@ -9942,79 +9942,51 @@ function mgrBook(){
   if(!BOOK){ body.innerHTML = `<div class="card fin-pad"><div class="empty">Loading…</div></div>`; return; }
   if(BOOK.error){ body.innerHTML = `<div class="card fin-pad"><div class="empty">${esc(BOOK.error)}</div></div>`; return; }
 
-  /* Layout, set by Braden November 29, 2026: the plain four-column table first shown to him in chat
-     (carrier, active policies, annual premium, share). Per-carrier sources stay behind the numbers and
-     are explained in a collapsed section underneath, not in the table itself. */
-  const all = BOOK.carriers || [], tot = BOOK.totals || {}, asof = BOOK.as_of || {};
+  /* Layout, set by Braden November 30, 2026: best estimates only, in a plain four-column table
+     (carrier, active policies, annual premium, share). No sources or method notes on screen.
+     Styled inline on purpose: the Portal's "num" class is a pill badge, not a numeric cell,
+     and using it broke the first version of this table. */
+  const all = BOOK.carriers || [], tot = BOOK.totals || {};
   const TOP = 9;
   const top = all.slice(0, TOP), rest = all.slice(TOP);
   const sum = (arr, f) => arr.reduce((a,c)=>a+(+f(c)||0),0);
   const totPrem = +tot.premium || 1;
-  const pct = v => ((+v||0)/totPrem*100).toFixed(1) + "%";
+  const NAMES = {PROGRESSIVE:"Progressive", TRADERS:"Traders", CCA:"CCA", USIC:"United Security", EQUITY:"Equity",
+    NATGEN:"National General", ASSURANCE:"AssuranceAmerica", FALCON:"Falcon", HALLMARK:"Hallmark"};
+  const name = c => NAMES[c.code] || String(c.carrier||"").replace(/\s*\(.*?\)\s*/g," ").trim();
   const num = v => (+v||0).toLocaleString("en-US");
-  const BOOK_NAMES = {PROGRESSIVE:"Progressive", TRADERS:"Traders", CCA:"CCA", USIC:"United Security", EQUITY:"Equity",
-    NATGEN:"National General", ASSURANCE:"AssuranceAmerica", FALCON:"Falcon", HALLMARK:"Hallmark",
-    NATLLOYDS:"National Lloyds", TPI:"Tim Parkman (TPI)", GAINSCO:"Gainsco", BTIS:"BTIS", RIVERVALLEY:"River Valley"};
-  const short = c => BOOK_NAMES[c.code] ||
-    String(c.carrier||"").replace(/\s*\(.*?\)\s*/g," ").replace(/ Insurance Company$| Insurance$/,"").trim();
-  const snapAge = asof.matrix_snapshot
-    ? Math.round((Date.now() - new Date(String(asof.matrix_snapshot).slice(0,10)+"T12:00:00"))/86400000) : null;
 
-  const tr = (name, pol, prem, bold) => `<tr${bold ? ` style="border-top:2px solid var(--line-2)"` : ""}>
-      <td>${bold ? `<b>${esc(name)}</b>` : esc(name)}</td>
-      <td class="num">${bold ? `<b>${pol}</b>` : pol}</td>
-      <td class="num">${bold ? `<b>${prem}</b>` : prem}</td>
-      <td class="num">${bold ? "" : pct(prem.replace(/[^0-9.]/g,""))}</td></tr>`;
-
-  const srcRows = all.filter(c => (+c.policies||0) >= 10 || c.configured).map(c => `<tr>
-      <td>${esc(short(c))}</td>
-      <td>${esc(c.policies_source||"")}${c.fallback ? " (fallback)" : ""}</td>
-      <td>${esc(c.premium_source_label||"")}</td>
-      <td style="color:var(--ink-3)">${esc(c.configured ? (c.reason||"") : "Default: the most current source available.")}</td></tr>`).join("");
+  const TH = "padding:10px 14px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#fff;background:var(--navy);font-weight:700";
+  const TD = "padding:10px 14px;border-bottom:1px solid var(--line);font-size:14.5px;color:var(--ink)";
+  const R  = ";text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap";
+  const row = (label, pol, prem, i) => `<tr style="background:${i % 2 ? "var(--bg)" : "#fff"}">
+      <td style="${TD}">${esc(label)}</td>
+      <td style="${TD}${R}">${num(pol)}</td>
+      <td style="${TD}${R}">${money0(prem)}</td>
+      <td style="${TD}${R}">${((+prem||0)/totPrem*100).toFixed(1)}%</td></tr>`;
 
   body.innerHTML = `
     <div class="card fin-pad">
       <p class="fin-h">Book of Business</p>
-      <p class="fin-sub2">The agency has roughly <b>${num(tot.policies)} active policies</b> and about
-        <b>${money0(tot.premium)}</b> in annual premium. Estimates, recalculated from the feeds each time this page opens.</p>
-
-      <div style="overflow-x:auto;margin-top:14px">
-        <table class="fin-t" style="max-width:720px">
-          <thead><tr><th>Carrier</th><th class="num">Est. active policies</th><th class="num">Annual premium</th>
-            <th class="num">Share of premium</th></tr></thead>
+      <div style="overflow-x:auto;margin-top:12px">
+        <table style="width:100%;max-width:760px;border-collapse:collapse;border:1px solid var(--line);border-radius:8px;overflow:hidden">
+          <thead><tr>
+            <th style="${TH};text-align:left">Carrier</th>
+            <th style="${TH};text-align:right">Active policies</th>
+            <th style="${TH};text-align:right">Annual premium</th>
+            <th style="${TH};text-align:right">Share of premium</th></tr></thead>
           <tbody>
-            ${top.map(c => tr(short(c), num(c.policies), money0(c.premium), false)).join("")}
-            ${rest.length ? tr(`All other carriers (${rest.length})`, num(sum(rest,c=>c.policies)), money0(sum(rest,c=>c.premium)), false) : ""}
-            ${tr("Total", "about " + num(tot.policies), "about " + money0(tot.premium), true)}
+            ${top.map((c,i) => row(name(c), c.policies, c.premium, i)).join("")}
+            ${rest.length ? row(`All other carriers (${rest.length})`, sum(rest,c=>c.policies), sum(rest,c=>c.premium), top.length) : ""}
+            <tr style="background:var(--gold-soft)">
+              <td style="${TD};font-weight:700;border-top:2px solid var(--gold)">Total</td>
+              <td style="${TD}${R};font-weight:700;border-top:2px solid var(--gold)">${num(tot.policies)}</td>
+              <td style="${TD}${R};font-weight:700;border-top:2px solid var(--gold)">${money0(tot.premium)}</td>
+              <td style="${TD}${R};font-weight:700;border-top:2px solid var(--gold)">100%</td></tr>
           </tbody>
         </table>
       </div>
-
-      <p style="font-size:12.5px;color:var(--ink-3);margin:14px 0 0;line-height:1.6">
-        Matrix snapshot ${esc(bookDate(asof.matrix_snapshot))}${snapAge !== null && snapAge > 60 ? ` (${snapAge} days old; a fresh export will sharpen the counts)` : ""}
-        · Progressive report ${esc(bookDate(asof.progressive_report))}
-        · IVANS through ${esc(bookDate(asof.ivans_through))}
-        · Statements through ${esc(bookMonth(asof.statements_through))}
-        <button id="bookRefresh" style="margin-left:8px">Recalculate</button></p>
-
-      <details style="margin-top:14px">
-        <summary style="cursor:pointer;font-weight:650;color:var(--navy)">How these figures are built</summary>
-        <div class="fin-sub2" style="margin-top:10px;line-height:1.55">
-          Each carrier uses the source that fits how that carrier reports: Progressive's own month-end report moved forward by
-          IVANS; the Agency Matrix snapshot moved forward by IVANS; the Matrix snapshot alone; or the carrier's commission
-          statements. Premium is 12 months of statement premium where at least 9 months are loaded, otherwise the Matrix term
-          premium as a yearly figure. Good to within roughly 5 to 10 percent for the large carriers.</div>
-        <div style="overflow-x:auto;margin-top:10px">
-          <table class="fin-t" style="font-size:12.5px">
-            <thead><tr><th>Carrier</th><th>Policies from</th><th>Premium from</th><th>Why</th></tr></thead>
-            <tbody>${srcRows}</tbody>
-          </table>
-        </div>
-      </details>
     </div>`;
-
-  const btn = $("#bookRefresh");
-  if(btn) btn.addEventListener("click", async ()=>{ BOOK = null; mgrBook(); await loadBook(); mgrBook(); });
 }
 
 let HEALTH = null;
