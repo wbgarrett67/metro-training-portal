@@ -9942,115 +9942,75 @@ function mgrBook(){
   if(!BOOK){ body.innerHTML = `<div class="card fin-pad"><div class="empty">Loading…</div></div>`; return; }
   if(BOOK.error){ body.innerHTML = `<div class="card fin-pad"><div class="empty">${esc(BOOK.error)}</div></div>`; return; }
 
+  /* Layout, set by Braden November 29, 2026: the plain four-column table first shown to him in chat
+     (carrier, active policies, annual premium, share). Per-carrier sources stay behind the numbers and
+     are explained in a collapsed section underneath, not in the table itself. */
   const all = BOOK.carriers || [], tot = BOOK.totals || {}, asof = BOOK.as_of || {};
-  const TOP = 12;
+  const TOP = 9;
   const top = all.slice(0, TOP), rest = all.slice(TOP);
   const sum = (arr, f) => arr.reduce((a,c)=>a+(+f(c)||0),0);
   const totPrem = +tot.premium || 1;
+  const pct = v => ((+v||0)/totPrem*100).toFixed(1) + "%";
+  const num = v => (+v||0).toLocaleString("en-US");
+  const BOOK_NAMES = {PROGRESSIVE:"Progressive", TRADERS:"Traders", CCA:"CCA", USIC:"United Security", EQUITY:"Equity",
+    NATGEN:"National General", ASSURANCE:"AssuranceAmerica", FALCON:"Falcon", HALLMARK:"Hallmark",
+    NATLLOYDS:"National Lloyds", TPI:"Tim Parkman (TPI)", GAINSCO:"Gainsco", BTIS:"BTIS", RIVERVALLEY:"River Valley"};
+  const short = c => BOOK_NAMES[c.code] ||
+    String(c.carrier||"").replace(/\s*\(.*?\)\s*/g," ").replace(/ Insurance Company$| Insurance$/,"").trim();
   const snapAge = asof.matrix_snapshot
     ? Math.round((Date.now() - new Date(String(asof.matrix_snapshot).slice(0,10)+"T12:00:00"))/86400000) : null;
-  const n = v => (v===null || v===undefined) ? `<span style="color:var(--ink-3)">—</span>` : (+v).toLocaleString("en-US");
 
-  /* Spread between the sources that exist for a carrier, as a quick "do they agree" signal.
-     Progressive's statement count is left out: it is known not to count policies. */
-  const spread = c => {
-    const v = BOOK_SRC.map(s=>c.candidates ? c.candidates[s.k] : null)
-      .filter((x,i)=> x!==null && x!==undefined && !(c.code==="PROGRESSIVE" && BOOK_SRC[i].k==="statements")).map(Number);
-    if(v.length < 2) return null;
-    const lo = Math.min(...v), hi = Math.max(...v);
-    return lo ? Math.round((hi-lo)/lo*100) : null;
-  };
+  const tr = (name, pol, prem, bold) => `<tr${bold ? ` style="border-top:2px solid var(--line-2)"` : ""}>
+      <td>${bold ? `<b>${esc(name)}</b>` : esc(name)}</td>
+      <td class="num">${bold ? `<b>${pol}</b>` : pol}</td>
+      <td class="num">${bold ? `<b>${prem}</b>` : prem}</td>
+      <td class="num">${bold ? "" : pct(prem.replace(/[^0-9.]/g,""))}</td></tr>`;
 
-  const row = c => {
-    const sp = spread(c);
-    const cells = BOOK_SRC.map(s=>{
-      const v = c.candidates ? c.candidates[s.k] : null, on = c.policy_source === s.k;
-      return `<td class="num" style="${on ? "background:var(--gold-soft,#f6ecd2);font-weight:700" : ""}">${n(v)}</td>`;
-    }).join("");
-    return `<tr title="${esc(c.reason||"")}">
-      <td><b>${esc(c.carrier)}</b>${c.fallback ? ` <span style="color:var(--warn);font-size:11.5px">(fallback)</span>` : ""}
-        <div style="font-size:11.5px;color:var(--ink-3)">${esc(c.policies_source||"")}${c.configured ? "" : " · default"}</div></td>
-      <td class="num"><b>${n(c.policies)}</b></td>
-      ${cells}
-      <td class="num">${sp===null ? "—" : `<span style="color:${sp>20?"var(--bad)":sp>10?"var(--gold-deep)":"var(--ok)"}">${sp}%</span>`}</td>
-      <td class="num">${+c.pending_cancel ? `<span style="color:var(--gold-deep)">${+c.pending_cancel}</span>` : "—"}</td>
-      <td class="num">${money0(c.premium)}</td>
-      <td class="num">${((+c.premium||0)/totPrem*100).toFixed(1)}%</td>
-      <td style="font-size:12px;color:var(--ink-3)">${esc(c.premium_source_label||"")}${
-        c.premium_through ? ` through ${esc(bookMonth(c.premium_through))}` : ""}</td>
-    </tr>`;
-  };
-
-  const reasons = top.filter(c=>c.configured).map(c=>
-    `<div style="margin:6px 0"><b>${esc(c.carrier)}</b> — ${esc(c.policies_source)}. ${esc(c.reason||"")}</div>`).join("");
+  const srcRows = all.filter(c => (+c.policies||0) >= 10 || c.configured).map(c => `<tr>
+      <td>${esc(short(c))}</td>
+      <td>${esc(c.policies_source||"")}${c.fallback ? " (fallback)" : ""}</td>
+      <td>${esc(c.premium_source_label||"")}</td>
+      <td style="color:var(--ink-3)">${esc(c.configured ? (c.reason||"") : "Default: the most current source available.")}</td></tr>`).join("");
 
   body.innerHTML = `
-    <div class="card fin-pad" style="margin-bottom:16px">
-      <p class="fin-h">Book of Business</p>
-      <p class="fin-sub2">Estimated active policies and annual premium for every carrier, recalculated from the feeds
-        each time this page opens. Each carrier carries every estimate its data supports, side by side; the highlighted
-        figure is the one that carrier uses, chosen for how that carrier reports. The agency total adds up each carrier's
-        chosen figure. These are estimates, good to within roughly 5 to 10 percent for the large carriers.</p>
-    </div>
-
-    <div class="grid-stats">
-      <div class="stat"><div class="k">Active policies</div>
-        <div class="v">${(+tot.policies||0).toLocaleString("en-US")}</div><div class="tsub">estimated</div></div>
-      <div class="stat"><div class="k">Annual premium</div>
-        <div class="v">${money0(tot.premium)}</div><div class="tsub">estimated</div></div>
-      <div class="stat"><div class="k">Pending cancellations</div>
-        <div class="v">${(+tot.pending_cancel||0).toLocaleString("en-US")}</div><div class="tsub">notices not yet in effect</div></div>
-      <div class="stat"><div class="k">Carriers</div>
-        <div class="v">${esc(tot.carriers ?? "—")}</div><div class="tsub">${esc(tot.configured ?? 0)} with a chosen source</div></div>
-    </div>
-
-    <div class="card fin-pad" style="margin-bottom:16px;overflow-x:auto">
-      <table class="fin-t">
-        <thead>
-          <tr><th rowspan="2">Carrier</th><th rowspan="2" class="num">Estimate</th>
-            <th colspan="4" style="text-align:center">Estimate by source (highlighted = in use)</th>
-            <th rowspan="2" class="num">Sources differ by</th><th rowspan="2" class="num">Pending cancels</th>
-            <th rowspan="2" class="num">Annual premium</th><th rowspan="2" class="num">Share</th><th rowspan="2">Premium source</th></tr>
-          <tr>${BOOK_SRC.map(s=>`<th class="num">${esc(s.label)}</th>`).join("")}</tr>
-        </thead>
-        <tbody>
-          ${top.map(row).join("")}
-          ${rest.length ? `<tr><td><b>All other carriers (${rest.length})</b>
-              <div style="font-size:11.5px;color:var(--ink-3)">Default order, mostly Matrix</div></td>
-            <td class="num"><b>${sum(rest,c=>c.policies).toLocaleString("en-US")}</b></td>
-            <td colspan="4"></td><td></td>
-            <td class="num">${sum(rest,c=>c.pending_cancel) || "—"}</td>
-            <td class="num">${money0(sum(rest,c=>c.premium))}</td>
-            <td class="num">${(sum(rest,c=>c.premium)/totPrem*100).toFixed(1)}%</td><td></td></tr>` : ""}
-          <tr><td><b>Total</b></td><td class="num"><b>${(+tot.policies||0).toLocaleString("en-US")}</b></td>
-            <td colspan="4"></td><td></td><td class="num"><b>${(+tot.pending_cancel||0) || "—"}</b></td>
-            <td class="num"><b>${money0(tot.premium)}</b></td><td class="num">100%</td><td></td></tr>
-        </tbody>
-      </table>
-      <p style="font-size:12px;color:var(--ink-3);margin:10px 0 0">Hover over a carrier to see why it uses its source.
-        "Sources differ by" compares the estimates that exist for that carrier: green within 10 percent, amber within 20,
-        red beyond. A red figure is worth a look, not necessarily a problem.</p>
-    </div>
-
-    <div class="card fin-pad" style="margin-bottom:16px">
-      <p class="fin-h" style="font-size:15px">Why each carrier uses its source</p>
-      <div class="fin-sub2" style="line-height:1.55">${reasons || "No carrier has a recorded choice yet."}
-        <div style="margin-top:8px;color:var(--ink-3)">Carriers without a recorded choice use the most current source
-          available: Progressive's report, then Matrix plus IVANS, then Matrix, then statements.</div></div>
-    </div>
-
     <div class="card fin-pad">
-      <p class="fin-h" style="font-size:15px">How current is this?</p>
-      <div class="fin-sub2" style="line-height:1.7">
-        <b>Agency Matrix Book of Business snapshot:</b> ${esc(bookDate(asof.matrix_snapshot))}${
-          snapAge !== null ? ` (${snapAge} days old${snapAge > 60 ? " — a fresh export will sharpen the counts" : ""})` : ""}<br>
-        <b>Progressive month-end report:</b> ${esc(bookDate(asof.progressive_report))}, updated daily from IVANS<br>
-        <b>IVANS downloads:</b> through ${esc(bookDate(asof.ivans_through))}, applied to every carrier IVANS carries<br>
-        <b>Newest commission statement:</b> ${esc(bookMonth(asof.statements_through))}<br>
-        <span style="color:var(--ink-3)">Calculated ${esc(new Date(asof.computed_at||Date.now()).toLocaleString("en-US",
-          {month:"long", day:"numeric", year:"numeric", hour:"numeric", minute:"2-digit"}))}.</span>
-        <button id="bookRefresh" style="margin-left:10px">Recalculate</button>
+      <p class="fin-h">Book of Business</p>
+      <p class="fin-sub2">The agency has roughly <b>${num(tot.policies)} active policies</b> and about
+        <b>${money0(tot.premium)}</b> in annual premium. Estimates, recalculated from the feeds each time this page opens.</p>
+
+      <div style="overflow-x:auto;margin-top:14px">
+        <table class="fin-t" style="max-width:720px">
+          <thead><tr><th>Carrier</th><th class="num">Est. active policies</th><th class="num">Annual premium</th>
+            <th class="num">Share of premium</th></tr></thead>
+          <tbody>
+            ${top.map(c => tr(short(c), num(c.policies), money0(c.premium), false)).join("")}
+            ${rest.length ? tr(`All other carriers (${rest.length})`, num(sum(rest,c=>c.policies)), money0(sum(rest,c=>c.premium)), false) : ""}
+            ${tr("Total", "about " + num(tot.policies), "about " + money0(tot.premium), true)}
+          </tbody>
+        </table>
       </div>
+
+      <p style="font-size:12.5px;color:var(--ink-3);margin:14px 0 0;line-height:1.6">
+        Matrix snapshot ${esc(bookDate(asof.matrix_snapshot))}${snapAge !== null && snapAge > 60 ? ` (${snapAge} days old; a fresh export will sharpen the counts)` : ""}
+        · Progressive report ${esc(bookDate(asof.progressive_report))}
+        · IVANS through ${esc(bookDate(asof.ivans_through))}
+        · Statements through ${esc(bookMonth(asof.statements_through))}
+        <button id="bookRefresh" style="margin-left:8px">Recalculate</button></p>
+
+      <details style="margin-top:14px">
+        <summary style="cursor:pointer;font-weight:650;color:var(--navy)">How these figures are built</summary>
+        <div class="fin-sub2" style="margin-top:10px;line-height:1.55">
+          Each carrier uses the source that fits how that carrier reports: Progressive's own month-end report moved forward by
+          IVANS; the Agency Matrix snapshot moved forward by IVANS; the Matrix snapshot alone; or the carrier's commission
+          statements. Premium is 12 months of statement premium where at least 9 months are loaded, otherwise the Matrix term
+          premium as a yearly figure. Good to within roughly 5 to 10 percent for the large carriers.</div>
+        <div style="overflow-x:auto;margin-top:10px">
+          <table class="fin-t" style="font-size:12.5px">
+            <thead><tr><th>Carrier</th><th>Policies from</th><th>Premium from</th><th>Why</th></tr></thead>
+            <tbody>${srcRows}</tbody>
+          </table>
+        </div>
+      </details>
     </div>`;
 
   const btn = $("#bookRefresh");
