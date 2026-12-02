@@ -790,6 +790,8 @@ button.pg-m > .pg-more{margin-top:auto;padding-top:7px}
 .soc-dl div{display:flex;gap:10px;flex-wrap:wrap}.soc-dl span{color:var(--ink-3);min-width:92px}
 .soc-cap{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;max-width:62ch;line-height:1.55}
 .soc-acct{overflow-x:auto;display:block}
+.soc-act{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.soc-act input{flex:1 1 220px;min-width:0;padding:7px 10px;border:1px solid var(--line-2);border-radius:8px;font:inherit}
 @media(max-width:720px){
   .soc-vgrid{grid-template-columns:minmax(0,1fr)}
   .soc-row{grid-template-columns:52px minmax(0,1fr)}
@@ -963,7 +965,8 @@ async function rpc(fn, params){
       /NO_MODULE/.test(m) ? "That module no longer exists." :
       /NO_CALL_ACCESS/.test(m) ? "Your code does not have call monitoring access." :
       /NO_CALL_DETAIL/.test(m) ? "Your code sees agency patterns only, not individual agents." :
-      /NO_FINANCIAL_ACCESS/.test(m) ? "Your code does not have access to agency financials." : m);
+      /NO_FINANCIAL_ACCESS/.test(m) ? "Your code does not have access to agency financials." :
+      /NOT_APPROVER/.test(m) ? "Only the owner code can approve or reject ads." : m);
   }
   return data;
 }
@@ -10080,7 +10083,26 @@ function mgrBook(){
 
    "Running" means posted in the last 60 days, which is the window the daily results job keeps
    measuring. An organic post never stops being visible, so past that it reads "Ran". */
-let SOCIAL = null, socView = "running", socialPick = null;
+let SOCIAL = null, socView = "running", socialPick = null, socBusy = false, socRejecting = false;
+
+/* Approve, reject or send back. Added December 2, 2026 at Braden's request so ads can be
+   released from the Portal as well as from the Metro Post Review page. The buttons are drawn
+   only when social_ads() says can_approve (the owner code); social_ads_set_status() is the
+   real gate and refuses everyone else. Nothing that has started posting can be changed. */
+async function socSet(slugs, status, note){
+  if(socBusy || !slugs.length) return;
+  socBusy = true;
+  try{
+    const r = await rpc("social_ads_set_status",{p_code:CODE, p_slugs:slugs, p_status:status, p_note:note||null});
+    const n = (r && r.count) || 0;
+    toast(n === 0 ? "Nothing changed. It may already be posting."
+      : (n === 1 ? "1 ad " : n + " ads ") +
+        (status === "approved" ? "approved" : status === "rejected" ? "rejected" : "moved back to review"));
+    socRejecting = false;
+    await loadSocial();
+  }catch(e){ toast(e.message); }
+  finally{ socBusy = false; mgrSocial(); }
+}
 
 async function loadSocial(){
   try{ SOCIAL = await rpc("social_ads",{p_code:CODE}); }
@@ -10127,6 +10149,27 @@ const socSum = (a,k) => (a.posts||[]).reduce((n,p)=>n + (+((p.metrics||{})[k])||
 const socHasMetrics = a => (a.posts||[]).some(p=>p.metrics);
 const socUrl = u => /^https:\/\//.test(String(u||"")) ? String(u) : "";
 
+function socActions(a){
+  const posts = a.posts||[];
+  if(!SOCIAL.can_approve){
+    return a.status === "pending_review" ? `<p class="tsub">Waiting for Braden's approval.</p>` : "";
+  }
+  if(a.status === "pending_review" || a.status === "rejected"){
+    return `<div class="soc-act">
+      <button class="btn gold sm" data-socapprove="${esc(a.slug)}" ${socBusy?"disabled":""}>Approve this ad</button>
+      ${a.status === "pending_review" ? (socRejecting
+        ? `<input id="socWhy" type="text" maxlength="500" placeholder="What should change? (optional)" aria-label="Reason for rejecting">
+           <button class="btn line sm" data-socreject="${esc(a.slug)}" style="color:var(--bad)">Reject ad</button>`
+        : `<button class="btn line sm" data-socrejectopen="1">Reject…</button>`) : ""}
+    </div>`;
+  }
+  if(a.status === "approved" && !posts.length){
+    return `<div class="soc-act"><span class="tsub">Approved. It posts at the time below.</span>
+      <button class="btn line sm" data-socback="${esc(a.slug)}" ${socBusy?"disabled":""}>Move back to review</button></div>`;
+  }
+  return "";
+}
+
 function socViewer(a){
   const st = socState(a), media = (a.media||[]).map(socUrl).filter(Boolean);
   let player = "";
@@ -10157,6 +10200,7 @@ function socViewer(a){
           <div><span>Scheduled</span><b>${esc(socWhen(a.scheduled_for))}</b></div>
           ${socFirstPost(a) ? `<div><span>First posted</span><b>${esc(socWhen(socFirstPost(a)))}</b></div>` : ""}
         </div>
+        ${socActions(a)}
         <p class="soc-cap">${esc(a.caption)}</p>
         ${a.ai ? `<p class="tsub">The post adds a line saying the video was made with AI.</p>` : ""}
         ${a.notes ? `<p class="tsub">Review note: ${esc(a.notes)}</p>` : ""}
@@ -10202,8 +10246,8 @@ function mgrSocial(){
     <div class="card fin-pad" style="margin-bottom:16px">
       <p class="fin-h">Social Media Advertising</p>
       <p class="fin-sub2">Organic posts on the OKC and Tulsa Facebook Pages and Instagram accounts,
-        made and posted by the marketing autopilot. Each one goes out only after it is approved on the
-        Metro Post Review page. ${SOCIAL.publishing ? "" : `<b style="color:var(--warn)">Posting is paused right now.</b>`}</p>
+        made and posted by the marketing autopilot. Each one goes out only after Braden approves it,
+        here or on the Metro Post Review page. ${SOCIAL.publishing ? "" : `<b style="color:var(--warn)">Posting is paused right now.</b>`}</p>
     </div>
     <div class="grid-stats">
       <div class="stat"><div class="k">Running</div><div class="v" style="color:var(--ok)">${running}</div>
@@ -10221,7 +10265,8 @@ function mgrSocial(){
       <div class="soc-tabs">${SOC_VIEWS.map(v=>{
         const n = withState.filter(x=>v[2](x.s.k)).length;
         return `<button class="btn sm ${v[0]===socView?"":"line"}" data-socview="${v[0]}">${esc(v[1])} (${n})</button>`;
-      }).join("")}</div>
+      }).join("")}${SOCIAL.can_approve && socView === "review" && list.length > 1
+        ? `<span style="flex:1"></span><button class="btn gold sm" data-socapproveall="1" ${socBusy?"disabled":""}>Approve all ${list.length}</button>` : ""}</div>
       ${list.length ? `<div class="soc-list">${list.map(({a,s})=>{
         const thumb = a.format === "video"
           ? `<div class="soc-thumb soc-vid"><span>▶</span></div>`
@@ -10246,9 +10291,17 @@ function mgrSocial(){
   body.querySelectorAll("[data-socview]").forEach(b=>b.addEventListener("click",
     ()=>{ socView = b.dataset.socview; mgrSocial(); }));
   body.querySelectorAll("[data-socpick]").forEach(b=>b.addEventListener("click", ()=>{
-    socialPick = b.dataset.socpick; mgrSocial();
+    socialPick = b.dataset.socpick; socRejecting = false; mgrSocial();
     const v = $("#socViewer"); if(v) v.scrollIntoView({behavior:"smooth", block:"start"});
   }));
+  body.querySelectorAll("[data-socapprove]").forEach(b=>b.addEventListener("click", ()=>socSet([b.dataset.socapprove], "approved")));
+  body.querySelectorAll("[data-socback]").forEach(b=>b.addEventListener("click", ()=>socSet([b.dataset.socback], "pending_review")));
+  body.querySelectorAll("[data-socrejectopen]").forEach(b=>b.addEventListener("click", ()=>{
+    socRejecting = true; mgrSocial(); const i = $("#socWhy"); if(i) i.focus(); }));
+  body.querySelectorAll("[data-socreject]").forEach(b=>b.addEventListener("click", ()=>{
+    const i = $("#socWhy"); socSet([b.dataset.socreject], "rejected", i ? i.value : ""); }));
+  const all = body.querySelector("[data-socapproveall]");
+  if(all) all.addEventListener("click", ()=>socSet(list.map(x=>x.a.slug), "approved"));
   const close = body.querySelector("[data-socclose]");
   if(close) close.addEventListener("click", ()=>{ const v = body.querySelector("video"); if(v) v.pause(); socialPick = null; mgrSocial(); });
 }
