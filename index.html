@@ -792,8 +792,21 @@ button.pg-m > .pg-more{margin-top:auto;padding-top:7px}
 .soc-acct{overflow-x:auto;display:block}
 .soc-act{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .soc-act input{flex:1 1 220px;min-width:0;padding:7px 10px;border:1px solid var(--line-2);border-radius:8px;font:inherit}
+.ss-per{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.ss-chart{display:block;width:100%;height:auto;max-width:720px}
+.ss-wrap{overflow-x:auto}
+.ss-t td.n,.ss-t th.n{text-align:right;white-space:nowrap}
+.ss-t td{vertical-align:top}
+.ss-bar{display:inline-block;height:8px;border-radius:4px;background:var(--navy-3);vertical-align:middle;margin-right:6px}
+.ss-cm{display:flex;flex-direction:column;gap:10px}
+.ss-c{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--card)}
+.ss-c.reply{margin-left:22px;border-style:dashed}
+.ss-c .who{font-weight:700;color:var(--navy)}
+.ss-c .txt{margin:4px 0 6px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+.ss-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-bottom:16px}
 @media(max-width:720px){
   .soc-vgrid{grid-template-columns:minmax(0,1fr)}
+  .ss-two{grid-template-columns:minmax(0,1fr)}
   .soc-row{grid-template-columns:52px minmax(0,1fr)}
   .soc-rw{grid-column:2;align-items:flex-start;text-align:left}
   .soc-thumb{width:52px;height:65px}
@@ -2033,7 +2046,8 @@ const MGR_NAV = [
      same people as Portal Health, so the same predicate. The real gate is
      training_fin_gate(p_code,'full') inside social_ads(). */
   {key:"social", label:"Social Media Advertising", show:()=>finHasPL(), items:[
-    {tab:"social", label:"Ads"}]},
+    {tab:"social", label:"Ads"},
+    {tab:"socstats", label:"Results"}]},
 
   /* Portal Health, added 28 September 2026. Every other category answers a question about
      the BUSINESS. This one answers a question about the PORTAL: is what you are looking at
@@ -2075,6 +2089,7 @@ function navFind(tab, sub){
 async function navLoad(it){
   if(it.tab === "health"   && !HEALTH) await loadHealth();
   if(it.tab === "social")              await loadSocial();   // always fresh: posts go out on their own
+  if(it.tab === "socstats")            await loadSocStats(); // always fresh: results are pulled twice a day
   if(it.tab === "book"     && !BOOK)   await loadBook();
   if(it.tab === "mxact"    && !MXACT)  await loadMxact();
   if(it.tab === "content"  && !CAT) await loadCatalog();
@@ -7377,6 +7392,7 @@ function renderManager(){
   if(mgrTab === "progress" && !finHasFin()) mgrTab = "home";
   if(mgrTab === "health" && !finHasPL()) mgrTab = "home";
   if(mgrTab === "social" && !finHasPL()) mgrTab = "home";
+  if(mgrTab === "socstats" && !finHasPL()) mgrTab = "home";
   if(mgrTab === "book"   && !finHasFin()) mgrTab = "home";
   if(mgrTab === "mxact"  && !finHasPL()) mgrTab = "home";
   if(mgrTab === "fin" && (finSub === "trust" || finSub === "audit") && !finHasTrust()) finSub = "revenue";
@@ -7389,7 +7405,7 @@ function renderManager(){
     activity:mgrActivity, add:mgrAdd, calls:mgrCall, feedback:mgrFeedback,
     partners:mgrPartners, tips:mgrTips, fin:mgrFin, ret:mgrRet, esign:mgrEsign,
     health:mgrHealth, mxact:mgrMxact, progress:mgrProgress, book:mgrBook,
-    social:mgrSocial})[mgrTab]();
+    social:mgrSocial, socstats:mgrSocStats})[mgrTab]();
 }
 
 /* ================= Document compliance =====================================
@@ -10214,7 +10230,7 @@ function socViewer(a){
                    : esc(p.status)}</td>
               <td class="n">${m.views ?? m.reach ?? "—"}</td><td class="n">${m.likes ?? "—"}</td>
               <td class="n">${m.comments ?? "—"}</td><td class="n">${m.shares ?? "—"}</td></tr>`; }).join("")}</tbody></table>
-          <p class="fin-cap">Results are pulled once a day at about 6 a.m.${
+          <p class="fin-cap">Results are pulled twice a day, about 6 a.m. and 5 p.m.${
             posts.some(p=>p.metrics) ? " Last pulled " + esc(when(posts.map(p=>p.metrics&&p.metrics.captured_at).filter(Boolean).sort().pop())) + "." : ""}</p>`
         : `<p class="tsub">Not posted yet. It goes to ${esc(socWhere(a))} Facebook and Instagram at the time above.</p>`}
       </div>
@@ -10304,6 +10320,151 @@ function mgrSocial(){
   if(all) all.addEventListener("click", ()=>socSet(list.map(x=>x.a.slug), "approved"));
   const close = body.querySelector("[data-socclose]");
   if(close) close.addEventListener("click", ()=>{ const v = body.querySelector("video"); if(v) v.pause(); socialPick = null; mgrSocial(); });
+}
+
+/* ---- Social Media Advertising: Results (December 2, 2026) ----------------------------
+   What Facebook and Instagram report back on the posts: views, reach, likes, comments,
+   shares, saves and link clicks, plus the comments people leave. Same audience and gate as
+   the Ads tab (training_fin_gate(p_code,'full') inside social_ads_results()).
+   Numbers come from the autopilot's results job, which asks Meta twice a day; each post
+   shows its most recent pull. Read only: replying to a comment happens on Facebook or
+   Instagram, through the link beside it. */
+let SOCSTATS = null, ssPer = "30";
+
+async function loadSocStats(){
+  try{ SOCSTATS = await rpc("social_ads_results",{p_code:CODE}); }
+  catch(e){ SOCSTATS = {error:e.message}; }
+}
+
+const ssN = v => (+v||0).toLocaleString("en-US");
+const ssPlat = p => p === "instagram" ? "Instagram" : "Facebook";
+const ssDay = ts => {
+  if(!ts) return "—";
+  const dm = /^(\d{4})-(\d\d)-(\d\d)$/.exec(String(ts));   // a calendar day, not a moment
+  if(dm) return new Date(+dm[1], +dm[2]-1, +dm[3]).toLocaleDateString("en-US",{month:"short",day:"numeric"});
+  const d = new Date(String(ts).replace(" ","T").replace(/([+-]\d\d)$/,"$1:00"));
+  return isNaN(d) ? String(ts) : d.toLocaleDateString("en-US",{timeZone:"America/Chicago",month:"short",day:"numeric"});
+};
+
+function ssChart(daily){
+  /* Views across every post, as of each day's pull. It only rises, so the shape shows
+     how fast attention is coming in; the label on the last point is the running total. */
+  const pts = (daily||[]).map(d=>({day:d.day, v:+d.views||0}));
+  if(pts.length < 2) return `<p class="tsub">The trend line appears after the second day of results.</p>`;
+  const W = 640, H = 170, T = 18, B = 22, L = 24, R = 24, n = pts.length;
+  const hi = Math.max(1, ...pts.map(p=>p.v));
+  const x = i => L + i*(W-L-R)/(n-1), y = v => T + (hi-v)/hi*(H-T-B);
+  const every = Math.max(1, Math.ceil(n/8));
+  return `<svg class="ss-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Total views over time">
+    <line x1="${L}" y1="${y(0)}" x2="${W-R}" y2="${y(0)}" stroke="var(--line-2)" stroke-width="1"/>
+    <polyline points="${pts.map((p,i)=>`${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ")}"
+      fill="none" stroke="var(--navy-3)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+    ${pts.map((p,i)=>`<circle cx="${x(i).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="3" fill="var(--navy-3)"><title>${esc(ssDay(p.day))}: ${ssN(p.v)} views</title></circle>`).join("")}
+    ${pts.map((p,i)=> i%every===0 || i===n-1 ? `<text x="${x(i).toFixed(1)}" y="${H-5}" font-size="11" fill="var(--ink-3)" text-anchor="middle">${esc(ssDay(p.day))}</text>` : "").join("")}
+    <text x="${(x(n-1)+4).toFixed(1)}" y="${(y(pts[n-1].v)-8).toFixed(1)}" font-size="11.5" font-weight="700" fill="var(--navy)" text-anchor="end">${ssN(pts[n-1].v)}</text>
+  </svg>`;
+}
+
+function mgrSocStats(){
+  const body = $("#mgrBody");
+  if(!SOCSTATS){ body.innerHTML = `<div class="card fin-pad"><div class="empty">Loading…</div></div>`; return; }
+  if(SOCSTATS.error){ body.innerHTML = `<div class="card fin-pad"><div class="empty">${esc(SOCSTATS.error)}</div></div>`; return; }
+  const S = SOCSTATS, all = S.posts||[];
+  const cut = ssPer === "all" ? 0 : Date.now() - (+ssPer)*86400000;
+  const posts = all.filter(p => !cut || new Date(String(p.published_at).replace(" ","T").replace(/([+-]\d\d)$/,"$1:00")) >= cut);
+  const sum = k => posts.reduce((n,p)=>n+(+p[k]||0),0);
+  const eng = sum("likes")+sum("comments")+sum("shares")+sum("saves");
+  const ads = new Set(posts.map(p=>p.slug)).size;
+  const pulled = S.last_pulled ? socWhen(S.last_pulled) : null;
+
+  /* Topic table from the same filtered posts, so it follows the period buttons. */
+  const byTopic = {};
+  posts.forEach(p=>{
+    const k = p.series + "|" + p.language;
+    const t = byTopic[k] = byTopic[k] || {topic:p.series, language:p.language, ads:new Set(), views:0, eng:0, clicks:0};
+    t.ads.add(p.slug); t.views += +p.views||0; t.eng += (+p.likes||0)+(+p.comments||0)+(+p.shares||0)+(+p.saves||0); t.clicks += +p.clicks||0;
+  });
+  const topics = Object.values(byTopic).map(t=>({...t, n:t.ads.size, per:Math.round(t.views/(t.ads.size||1))}))
+    .sort((a,b)=>b.per-a.per);
+  const topPer = Math.max(1, ...topics.map(t=>t.per));
+  const byAcct = {};
+  posts.forEach(p=>{
+    const a = byAcct[p.acct] = byAcct[p.acct] || {acct:p.acct, platform:p.platform, n:0, views:0, eng:0, clicks:0};
+    a.n++; a.views += +p.views||0; a.eng += (+p.likes||0)+(+p.comments||0)+(+p.shares||0)+(+p.saves||0); a.clicks += +p.clicks||0;
+  });
+  const accts = Object.values(byAcct).sort((a,b)=>b.views-a.views);
+  const comments = (S.comments||[]).filter(c=>!c.from_page);
+
+  body.innerHTML = `
+    <div class="card fin-pad" style="margin-bottom:16px">
+      <p class="fin-h">Results from Facebook and Instagram</p>
+      <p class="fin-sub2">How the posts are doing and what people are saying, across the OKC and Tulsa
+        Pages and Instagram accounts. Results are pulled from Meta twice a day${pulled ? `; last pulled ${esc(pulled)}` : ""}.</p>
+      <div class="ss-per">${[["7","Last 7 days"],["30","Last 30 days"],["all","All time"]].map(([k,l])=>
+        `<button class="btn sm ${k===ssPer?"":"line"}" data-ssper="${k}">${l}</button>`).join("")}
+        <span class="tsub">by the day each post went out</span></div>
+    </div>
+    ${!all.length ? `<div class="card fin-pad"><div class="empty">No results yet. The first numbers arrive with the next pull after a post goes out.</div></div>` : `
+    <div class="grid-stats">
+      <div class="stat"><div class="k">Views</div><div class="v">${ssN(sum("views"))}</div>
+        <div class="tsub">${ads} ${ads===1?"ad":"ads"} on ${posts.length} ${posts.length===1?"account":"account posts"}</div></div>
+      <div class="stat"><div class="k">People reached</div><div class="v">${ssN(sum("reach"))}</div>
+        <div class="tsub">unique accounts that saw a post</div></div>
+      <div class="stat"><div class="k">Engagement</div><div class="v">${ssN(eng)}</div>
+        <div class="tsub">${ssN(sum("likes"))} likes · ${ssN(sum("comments"))} comments · ${ssN(sum("shares"))} shares · ${ssN(sum("saves"))} saves</div></div>
+      <div class="stat"><div class="k">Link clicks</div><div class="v">${ssN(sum("clicks"))}</div>
+        <div class="tsub">Facebook image posts only; Meta does not report the rest</div></div>
+    </div>
+    <div class="card fin-pad" style="margin-bottom:16px">
+      <p class="fin-h">Total views over time</p>
+      ${ssChart(S.daily)}
+    </div>
+    <div class="ss-two">
+      <div class="card fin-pad">
+        <p class="fin-h">What's working</p>
+        <p class="tsub">Average views per ad, by topic and language.</p>
+        <div class="ss-wrap"><table class="fin-t ss-t"><thead><tr><th>Topic</th><th class="n">Ads</th><th>Views per ad</th><th class="n">Engagement</th></tr></thead>
+        <tbody>${topics.map(t=>`<tr><td>${esc(t.topic)} <span class="tsub">${t.language==="ES"?"Spanish":"English"}</span></td>
+          <td class="n">${t.n}</td>
+          <td><span class="ss-bar" style="width:${Math.round(60*t.per/topPer)}px"></span>${ssN(t.per)}</td>
+          <td class="n">${ssN(t.eng)}</td></tr>`).join("")}</tbody></table></div>
+      </div>
+      <div class="card fin-pad">
+        <p class="fin-h">By account</p>
+        <div class="ss-wrap"><table class="fin-t ss-t"><thead><tr><th>Account</th><th class="n">Posts</th><th class="n">Views</th><th class="n">Engagement</th><th class="n">Clicks</th></tr></thead>
+        <tbody>${accts.map(a=>`<tr><td>${esc(SOC_ACCT[a.acct] || a.acct)}</td><td class="n">${a.n}</td>
+          <td class="n">${ssN(a.views)}</td><td class="n">${ssN(a.eng)}</td><td class="n">${ssN(a.clicks)}</td></tr>`).join("")}</tbody></table></div>
+      </div>
+    </div>
+    <div class="card fin-pad" style="margin-bottom:16px">
+      <p class="fin-h">Every post</p>
+      <div class="ss-wrap"><table class="fin-t ss-t"><thead><tr><th>Posted</th><th>Ad</th><th>Account</th>
+        <th class="n">Views</th><th class="n">Reach</th><th class="n">Likes</th><th class="n">Comments</th><th class="n">Shares</th><th class="n">Saves</th><th class="n">Clicks</th></tr></thead>
+      <tbody>${posts.map(p=>{ const link = socUrl(p.permalink);
+        return `<tr><td>${esc(ssDay(p.published_at))}</td>
+          <td>${esc(p.series)} <span class="tsub">${p.language==="ES"?"ES":"EN"} · ${esc(p.format)}</span></td>
+          <td>${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(SOC_ACCT[p.acct] || p.acct)} ↗</a>` : esc(SOC_ACCT[p.acct] || p.acct)}</td>
+          <td class="n">${ssN(p.views)}</td><td class="n">${ssN(p.reach)}</td><td class="n">${ssN(p.likes)}</td>
+          <td class="n">${ssN(p.comments)}</td><td class="n">${ssN(p.shares)}</td><td class="n">${ssN(p.saves)}</td>
+          <td class="n">${p.platform==="facebook" && p.format==="image" ? ssN(p.clicks) : "—"}</td></tr>`; }).join("")
+        || `<tr><td colspan="10" class="tsub">No posts went out in this period.</td></tr>`}</tbody></table></div>
+      <p class="fin-cap">Instagram counts views; Facebook counts video views and, for image posts, people reached.
+        Website visits from these posts show in Google Analytics under the campaign names, not here.</p>
+    </div>`}
+    <div class="card fin-pad">
+      <p class="fin-h">What people are saying</p>
+      <p class="tsub">Comments on the posts, newest first. To answer one, open it on Facebook or Instagram with the link.</p>
+      ${comments.length ? `<div class="ss-cm">${comments.map(c=>{ const link = socUrl(c.permalink);
+        return `<div class="ss-c${c.reply?" reply":""}">
+          <div><span class="who">${esc(c.author || "Someone")}</span>
+            <span class="tsub"> · ${esc(SOC_ACCT[c.acct] || c.acct)} · ${esc(c.series)} ${c.language==="ES"?"(Spanish)":""} · ${esc(socWhen(c.at))}</span></div>
+          <p class="txt">${esc(c.body || "")}</p>
+          <div class="tsub">${c.likes ? ssN(c.likes) + " likes · " : ""}${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">Open on ${ssPlat(c.platform)} ↗</a>` : ""}</div>
+        </div>`; }).join("")}</div>`
+      : `<div class="empty">No comments yet.</div>`}
+    </div>`;
+
+  body.querySelectorAll("[data-ssper]").forEach(b=>b.addEventListener("click", ()=>{ ssPer = b.dataset.ssper; mgrSocStats(); }));
 }
 
 let HEALTH = null;
