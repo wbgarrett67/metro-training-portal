@@ -766,6 +766,36 @@ button.pg-m > .pg-more{margin-top:auto;padding-top:7px}
 .pc-score div{background:#f5f6fa;border-radius:10px;padding:10px 12px}
 .pc-score b{display:block;font-size:20px}
 .pc-score span{font-size:12px;color:var(--ink-3)}
+/* Social Media Advertising (December 2, 2026) */
+.soc-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.soc-list{display:flex;flex-direction:column;gap:8px}
+.soc-row{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:14px;align-items:center;text-align:left;
+  width:100%;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;cursor:pointer;font:inherit;color:inherit}
+.soc-row:hover,.soc-row.on{border-color:var(--navy-3);background:var(--info-bg)}
+.soc-thumb{width:64px;height:80px;object-fit:cover;border-radius:7px;background:var(--line);display:block}
+.soc-vid{display:grid;place-items:center;background:var(--navy);color:#fff;font-size:20px}
+.soc-rt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.soc-rc{font-size:13px;color:var(--ink-2);overflow-wrap:anywhere}
+.soc-rw{display:flex;flex-direction:column;align-items:flex-end;gap:4px;text-align:right}
+.soc-view{margin-bottom:16px}
+.soc-vh{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:14px}
+.soc-vt{font-size:17px;font-weight:700;color:var(--navy);margin-top:4px}
+.soc-vgrid{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:22px}
+.soc-player{min-width:0}
+.soc-media{display:block;width:100%;max-width:100%;border-radius:10px;background:#000}
+.soc-strip{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px}
+.soc-strip .soc-media{flex:0 0 88%;scroll-snap-align:start;background:var(--line)}
+.soc-vinfo{min-width:0;display:flex;flex-direction:column;gap:10px}
+.soc-dl{display:grid;gap:4px;font-size:13.5px}
+.soc-dl div{display:flex;gap:10px;flex-wrap:wrap}.soc-dl span{color:var(--ink-3);min-width:92px}
+.soc-cap{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;max-width:62ch;line-height:1.55}
+.soc-acct{overflow-x:auto;display:block}
+@media(max-width:720px){
+  .soc-vgrid{grid-template-columns:minmax(0,1fr)}
+  .soc-row{grid-template-columns:52px minmax(0,1fr)}
+  .soc-rw{grid-column:2;align-items:flex-start;text-align:left}
+  .soc-thumb{width:52px;height:65px}
+}
 </style>
 </head>
 <body>
@@ -1995,6 +2025,13 @@ const MGR_NAV = [
   {key:"book", label:"Book of Business", show:()=>finHasFin(), items:[
     {tab:"book", label:"Carriers and premium"}]},
 
+  /* Social Media Advertising, added December 2, 2026. The Facebook and Instagram ads the
+     marketing autopilot posts. Visibility, set by Braden: him, Belinda and Betty Jane, the
+     same people as Portal Health, so the same predicate. The real gate is
+     training_fin_gate(p_code,'full') inside social_ads(). */
+  {key:"social", label:"Social Media Advertising", show:()=>finHasPL(), items:[
+    {tab:"social", label:"Ads"}]},
+
   /* Portal Health, added 28 September 2026. Every other category answers a question about
      the BUSINESS. This one answers a question about the PORTAL: is what you are looking at
      actually current, and if not, whose job is it to fix that. Braden asked for a punch list
@@ -2034,6 +2071,7 @@ function navFind(tab, sub){
    places -- the manager tab strip and the Revenue sub-tab strip -- and is now in one. */
 async function navLoad(it){
   if(it.tab === "health"   && !HEALTH) await loadHealth();
+  if(it.tab === "social")              await loadSocial();   // always fresh: posts go out on their own
   if(it.tab === "book"     && !BOOK)   await loadBook();
   if(it.tab === "mxact"    && !MXACT)  await loadMxact();
   if(it.tab === "content"  && !CAT) await loadCatalog();
@@ -2106,6 +2144,7 @@ const HOME_COPY = {
   financial:{sub:"What came in, where it is, and whether it ties"},
   marketing:{sub:"Where the business comes from"},
   book:     {sub:"Active policies and annual premium, by carrier"},
+  social:   {sub:"What ran on Facebook and Instagram, what is running, and what is next"},
   /* The only tile about the Portal rather than about the business. Its subtitle says so,
      because a chip called "Portal Health" sitting beside four business areas otherwise
      reads as another measure of how the agency is doing. */
@@ -7334,6 +7373,7 @@ function renderManager(){
   if(mgrTab === "esign" && !esignHasAccess()) mgrTab = "home";
   if(mgrTab === "progress" && !finHasFin()) mgrTab = "home";
   if(mgrTab === "health" && !finHasPL()) mgrTab = "home";
+  if(mgrTab === "social" && !finHasPL()) mgrTab = "home";
   if(mgrTab === "book"   && !finHasFin()) mgrTab = "home";
   if(mgrTab === "mxact"  && !finHasPL()) mgrTab = "home";
   if(mgrTab === "fin" && (finSub === "trust" || finSub === "audit") && !finHasTrust()) finSub = "revenue";
@@ -7345,7 +7385,8 @@ function renderManager(){
   ({home:mgrHome, roster:mgrRoster, ce:mgrCE, content:mgrContent, tracks:mgrTracks,
     activity:mgrActivity, add:mgrAdd, calls:mgrCall, feedback:mgrFeedback,
     partners:mgrPartners, tips:mgrTips, fin:mgrFin, ret:mgrRet, esign:mgrEsign,
-    health:mgrHealth, mxact:mgrMxact, progress:mgrProgress, book:mgrBook})[mgrTab]();
+    health:mgrHealth, mxact:mgrMxact, progress:mgrProgress, book:mgrBook,
+    social:mgrSocial})[mgrTab]();
 }
 
 /* ================= Document compliance =====================================
@@ -10023,6 +10064,193 @@ function mgrBook(){
 
   const sel = $("#bookOffice");
   if(sel) sel.addEventListener("change", () => { BOOK_OFFICE = sel.value; mgrBook(); });
+}
+
+/* ================= Social Media Advertising =================================
+   Added December 2, 2026. Braden asked for the Facebook and Instagram ads the marketing
+   autopilot posts to show here on the home screen, with when each ran (or is running) and a
+   viewer for the ad itself.
+
+   Same audience as Portal Health, set by Braden: him, Belinda and Betty Jane, which is
+   financial_access = 'full'. Drawing the chip is all finHasPL() decides; the real gate is
+   training_fin_gate(p_code,'full') inside social_ads().
+
+   Read only. Approving and rejecting posts stays on the Metro Post Review page, so there is
+   one place where a post is released and this screen cannot release one by accident.
+
+   "Running" means posted in the last 60 days, which is the window the daily results job keeps
+   measuring. An organic post never stops being visible, so past that it reads "Ran". */
+let SOCIAL = null, socView = "running", socialPick = null;
+
+async function loadSocial(){
+  try{ SOCIAL = await rpc("social_ads",{p_code:CODE}); }
+  catch(e){ SOCIAL = {error:e.message, items:[]}; }
+}
+
+const SOC_DAY = 86400000;
+/* Series are stored with a planning letter ("D Meet the owner"); staff see the name only. */
+const socSeries = a => String(a.series||"").replace(/^[A-Z] /, "");
+const socFirstPost = a => {
+  const t = (a.posts||[]).map(p=>p.published_at).filter(Boolean).sort();
+  return t.length ? t[0] : null;
+};
+/* One state per ad, from the ad's own status and its posts. */
+function socState(a){
+  const first = socFirstPost(a);
+  if(a.status === "failed") return {k:"failed", label:"Failed", pill:"fail"};
+  if(a.status === "rejected") return {k:"rejected", label:"Rejected", pill:"todo"};
+  if(a.status === "pending_review") return {k:"review", label:"Awaiting review", pill:"prog"};
+  if(first){
+    const age = (Date.now() - new Date(first)) / SOC_DAY;
+    return age <= 60 ? {k:"running", label:"Running", pill:"done"} : {k:"ran", label:"Ran", pill:"score"};
+  }
+  if(a.status === "approved" && new Date(a.scheduled_for) <= new Date())
+    return {k:"posting", label:"Posting now", pill:"sign"};
+  return {k:"scheduled", label:"Scheduled", pill:"ext"};
+}
+const SOC_VIEWS = [
+  ["running","Running and ran", s=>s==="running"||s==="ran"||s==="posting"||s==="failed"],
+  ["scheduled","Scheduled", s=>s==="scheduled"],
+  ["review","Awaiting review", s=>s==="review"],
+  ["all","All", s=>s!=="rejected"]];
+const SOC_ACCT = {okc_facebook:"OKC Facebook", okc_instagram:"OKC Instagram",
+                  tulsa_facebook:"Tulsa Facebook", tulsa_instagram:"Tulsa Instagram"};
+const socWhere = a => a.market==="both" ? "OKC + Tulsa" : a.market==="okc" ? "OKC" : "Tulsa";
+const socWhen = ts => {
+  if(!ts) return "—";
+  const d = new Date(String(ts).replace(" ","T").replace(/([+-]\d\d)$/,"$1:00"));
+  if(isNaN(d)) return String(ts);
+  return d.toLocaleDateString("en-US",{timeZone:"America/Chicago",weekday:"short",month:"long",day:"numeric",year:"numeric"})
+    + " · " + d.toLocaleTimeString("en-US",{timeZone:"America/Chicago",hour:"numeric",minute:"2-digit"});
+};
+const socSum = (a,k) => (a.posts||[]).reduce((n,p)=>n + (+((p.metrics||{})[k])||0), 0);
+const socHasMetrics = a => (a.posts||[]).some(p=>p.metrics);
+const socUrl = u => /^https:\/\//.test(String(u||"")) ? String(u) : "";
+
+function socViewer(a){
+  const st = socState(a), media = (a.media||[]).map(socUrl).filter(Boolean);
+  let player = "";
+  if(a.format === "video" && media[0]){
+    player = `<video class="soc-media" controls playsinline preload="metadata" src="${esc(media[0])}"></video>`;
+  } else if(a.format === "carousel"){
+    player = `<div class="soc-strip">${media.map((u,i)=>
+      `<img class="soc-media" src="${esc(u)}" alt="Slide ${i+1}" loading="lazy">`).join("")}</div>
+      <div class="tsub">${media.length} slides · scroll sideways</div>`;
+  } else if(media[0]){
+    player = `<img class="soc-media" src="${esc(media[0])}" alt="Ad image">`;
+  }
+  const posts = a.posts||[];
+  return `<div class="card fin-pad soc-view" id="socViewer">
+    <div class="soc-vh">
+      <div>
+        <p class="fin-h" style="margin:0">Now viewing</p>
+        <div class="soc-vt">${esc(socSeries(a))} · ${a.language==="ES"?"Spanish":"English"}</div>
+      </div>
+      <button class="btn line sm" data-socclose="1">Close viewer</button>
+    </div>
+    <div class="soc-vgrid">
+      <div class="soc-player">${player || `<div class="empty">No media on file.</div>`}</div>
+      <div class="soc-vinfo">
+        <div><span class="pill ${st.pill}">${esc(st.label)}</span>
+          <span class="pill todo">${esc(socWhere(a))}</span></div>
+        <div class="soc-dl">
+          <div><span>Scheduled</span><b>${esc(socWhen(a.scheduled_for))}</b></div>
+          ${socFirstPost(a) ? `<div><span>First posted</span><b>${esc(socWhen(socFirstPost(a)))}</b></div>` : ""}
+        </div>
+        <p class="soc-cap">${esc(a.caption)}</p>
+        ${a.ai ? `<p class="tsub">The post adds a line saying the video was made with AI.</p>` : ""}
+        ${a.notes ? `<p class="tsub">Review note: ${esc(a.notes)}</p>` : ""}
+        ${posts.length ? `<table class="fin-t soc-acct"><thead><tr><th>Account</th><th>Status</th>
+            <th class="n">Views</th><th class="n">Likes</th><th class="n">Comments</th><th class="n">Shares</th></tr></thead>
+          <tbody>${posts.map(p=>{ const m = p.metrics||{}, link = socUrl(p.permalink);
+            const name = SOC_ACCT[p.account] || p.label || p.account;
+            return `<tr><td>${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(name)} ↗</a>` : esc(name)}</td>
+              <td>${p.status==="published" ? esc(socWhen(p.published_at))
+                   : p.status==="failed" ? `<span style="color:var(--bad)">Failed${p.error?": "+esc(p.error):""}</span>`
+                   : esc(p.status)}</td>
+              <td class="n">${m.views ?? m.reach ?? "—"}</td><td class="n">${m.likes ?? "—"}</td>
+              <td class="n">${m.comments ?? "—"}</td><td class="n">${m.shares ?? "—"}</td></tr>`; }).join("")}</tbody></table>
+          <p class="fin-cap">Results are pulled once a day at about 6 a.m.${
+            posts.some(p=>p.metrics) ? " Last pulled " + esc(when(posts.map(p=>p.metrics&&p.metrics.captured_at).filter(Boolean).sort().pop())) + "." : ""}</p>`
+        : `<p class="tsub">Not posted yet. It goes to ${esc(socWhere(a))} Facebook and Instagram at the time above.</p>`}
+      </div>
+    </div>
+  </div>`;
+}
+
+function mgrSocial(){
+  const body = $("#mgrBody");
+  if(!SOCIAL){ body.innerHTML = `<div class="card fin-pad"><div class="empty">Loading…</div></div>`; return; }
+  if(SOCIAL.error){ body.innerHTML = `<div class="card fin-pad"><div class="empty">${esc(SOCIAL.error)}</div></div>`; return; }
+  const items = SOCIAL.items||[];
+  const withState = items.map(a=>({a, s:socState(a)}));
+  const count = k => withState.filter(x=>x.s.k===k).length;
+  const running = count("running"), sched = count("scheduled"), review = count("review"),
+        failed = count("failed"), posted = count("running") + count("ran");
+  const next = withState.filter(x=>x.s.k==="scheduled").map(x=>x.a)
+                 .sort((x,y)=>String(x.scheduled_for).localeCompare(String(y.scheduled_for)))[0];
+  const views60 = withState.filter(x=>x.s.k==="running").reduce((n,x)=>n+socSum(x.a,"views"),0);
+  const view = SOC_VIEWS.find(v=>v[0]===socView) || SOC_VIEWS[0];
+  /* Posted ads newest first, upcoming ads soonest first: each list leads with what matters now. */
+  const list = withState.filter(x=>view[2](x.s.k)).sort((x,y)=>{
+    const ax = socFirstPost(x.a) || x.a.scheduled_for, ay = socFirstPost(y.a) || y.a.scheduled_for;
+    return socView === "running" ? String(ay).localeCompare(String(ax)) : String(ax).localeCompare(String(ay));
+  });
+  const pick = socialPick ? items.find(a=>a.slug===socialPick) : null;
+
+  body.innerHTML = `
+    <div class="card fin-pad" style="margin-bottom:16px">
+      <p class="fin-h">Social Media Advertising</p>
+      <p class="fin-sub2">Organic posts on the OKC and Tulsa Facebook Pages and Instagram accounts,
+        made and posted by the marketing autopilot. Each one goes out only after it is approved on the
+        Metro Post Review page. ${SOCIAL.publishing ? "" : `<b style="color:var(--warn)">Posting is paused right now.</b>`}</p>
+    </div>
+    <div class="grid-stats">
+      <div class="stat"><div class="k">Running</div><div class="v" style="color:var(--ok)">${running}</div>
+        <div class="tsub">posted in the last 60 days</div></div>
+      <div class="stat"><div class="k">Scheduled</div><div class="v">${sched}</div>
+        <div class="tsub">${next ? "next " + esc(socWhen(next.scheduled_for).split(" · ")[0]) : "nothing approved is waiting"}</div></div>
+      <div class="stat"><div class="k">Views, last 60 days</div><div class="v">${views60.toLocaleString("en-US")}</div>
+        <div class="tsub">all four accounts together</div></div>
+      <div class="stat"><div class="k">Awaiting review</div>
+        <div class="v" style="${review?"color:var(--warn)":""}">${review}</div>
+        <div class="tsub">${failed ? `<span style="color:var(--bad)">${failed} failed to publish</span>` : posted + " posted so far"}</div></div>
+    </div>
+    ${pick ? socViewer(pick) : ""}
+    <div class="card fin-pad">
+      <div class="soc-tabs">${SOC_VIEWS.map(v=>{
+        const n = withState.filter(x=>v[2](x.s.k)).length;
+        return `<button class="btn sm ${v[0]===socView?"":"line"}" data-socview="${v[0]}">${esc(v[1])} (${n})</button>`;
+      }).join("")}</div>
+      ${list.length ? `<div class="soc-list">${list.map(({a,s})=>{
+        const thumb = a.format === "video"
+          ? `<div class="soc-thumb soc-vid"><span>▶</span></div>`
+          : `<img class="soc-thumb" src="${esc(socUrl((a.media||[])[0]))}" alt="" loading="lazy">`;
+        const first = socFirstPost(a);
+        return `<button class="soc-row${a.slug===socialPick?" on":""}" data-socpick="${esc(a.slug)}">
+          ${thumb}
+          <span class="soc-rt">
+            <b>${esc(socSeries(a))}</b>
+            <span class="tsub">${esc(socWhere(a))} · ${a.language==="ES"?"Spanish":"English"} · ${esc(a.format)}</span>
+            <span class="soc-rc">${esc(String(a.caption||"").slice(0,110))}${String(a.caption||"").length>110?"…":""}</span>
+          </span>
+          <span class="soc-rw">
+            <span class="pill ${s.pill}">${esc(s.label)}</span>
+            <span class="tsub">${first ? "Posted " + esc(socWhen(first)) : esc(socWhen(a.scheduled_for))}</span>
+            ${socHasMetrics(a) ? `<span class="tsub">${socSum(a,"views").toLocaleString("en-US")} views · ${socSum(a,"likes")} likes</span>` : ""}
+          </span>
+        </button>`; }).join("")}</div>`
+      : `<div class="empty">${socView==="running" ? "Nothing has posted yet. The first ad goes out " + (next ? esc(socWhen(next.scheduled_for)) : "once one is approved") + "." : "No ads here."}</div>`}
+    </div>`;
+
+  body.querySelectorAll("[data-socview]").forEach(b=>b.addEventListener("click",
+    ()=>{ socView = b.dataset.socview; mgrSocial(); }));
+  body.querySelectorAll("[data-socpick]").forEach(b=>b.addEventListener("click", ()=>{
+    socialPick = b.dataset.socpick; mgrSocial();
+    const v = $("#socViewer"); if(v) v.scrollIntoView({behavior:"smooth", block:"start"});
+  }));
+  const close = body.querySelector("[data-socclose]");
+  if(close) close.addEventListener("click", ()=>{ const v = body.querySelector("video"); if(v) v.pause(); socialPick = null; mgrSocial(); });
 }
 
 let HEALTH = null;
