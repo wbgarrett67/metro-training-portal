@@ -754,6 +754,7 @@ button.pg-m > .pg-more{margin-top:auto;padding-top:7px}
 .pc-tag{display:inline-block;font-size:11px;font-weight:650;padding:2px 8px;border-radius:10px;margin-right:6px}
 .pc-tag.pend{background:var(--warn-bg);color:var(--warn)}
 .pc-tag.lost{background:var(--bad-bg);color:var(--bad)}
+.pc-tag.renew{background:var(--info-bg);color:var(--navy)}
 .pc-sec{font-size:15px;margin:18px 0 8px}
 .pc-tbl{width:100%;border-collapse:collapse;font-size:13.5px}
 .pc-tbl th,.pc-tbl td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
@@ -13884,11 +13885,15 @@ function drawContestList(){
     pcFilter === "mine" ? i.mine : pcFilter === "open" ? !i.claimed_by : true);
   const rows = items.map(i => {
     const taken = i.claimed_by && !i.mine;
-    const tag = i.type === "Pending cancellation"
-      ? `<span class="pc-tag pend">Pending cancellation</span>`
+    const tag = i.type === "Pending cancellation" ? `<span class="pc-tag pend">Pending cancellation</span>`
+      : i.type === "Renewal due" ? `<span class="pc-tag renew">Renewal due</span>`
+      : i.type === "Renewal not paid - win back" ? `<span class="pc-tag lost">Renewal not paid &mdash; win back</span>`
       : `<span class="pc-tag lost">Cancelled &mdash; win back</span>`;
     const when = i.type === "Pending cancellation"
-      ? `cancels ${pcDate(i.cancel_date)}` : `cancelled ${pcDate(i.cancel_date)}`;
+        ? (i.cancel_date ? `cancels ${pcDate(i.cancel_date)}` : "cancellation pending")
+      : i.type === "Renewal due" ? `renewal due ${pcDate(i.cancel_date)}`
+      : i.type === "Renewal not paid - win back" ? `renewal lapsed ${pcDate(i.cancel_date)}`
+      : `cancelled ${pcDate(i.cancel_date)}`;
     const phone = i.phone
       ? `<a href="tel:${esc(String(i.phone).replace(/[^\d+]/g,""))}">${pcTel(i.phone)}</a>`
       : `<span style="color:var(--ink-3)">No number on file. Look it up in Agency Matrix or FAO.</span>`;
@@ -13983,7 +13988,7 @@ function openContestCall(item){
       <div class="pc-meta" style="font-size:13px;margin-bottom:6px"><b>${esc(item.name || "Customer")}</b> &middot; Policy ${esc(item.policy || "")}</div>
       ${opt("no_answer", "No answer", "Stays yours for 24 hours.")}
       ${opt("left_message", "Left a message", "Stays yours for 24 hours.")}
-      ${opt("reached", "Talked with the customer", "Stays yours through the cancellation date, so nobody else calls them.")}
+      ${opt("reached", "Talked with the customer", "Stays yours through the cancellation or renewal date, so nobody else calls them.")}
       ${opt("promised", "Customer promised to pay", "Stays yours through the day after the date they gave you.")}
       <div id="pclDateWrap" class="hidden"><label>Date they said they'll pay</label>
         <input id="pclDate" type="date" min="${iso(t)}" max="${iso(max)}"></div>
@@ -14014,7 +14019,7 @@ function openContestCall(item){
         p_note: modal.querySelector("#pclNote").value.trim() || null});
       toast(sel.value === "declined" ? "Logged. This customer won't be called again."
           : sel.value === "promised" ? "Logged. The customer stays yours until after they pay."
-          : sel.value === "reached" ? "Logged. The customer stays yours through the cancellation date."
+          : sel.value === "reached" ? "Logged. The customer stays yours through the cancellation or renewal date."
           : "Call logged. Your claim is good for another 24 hours.");
       PCLIST = await rpc("pc_contest_list", {p_code:CODE});
       drawContestList();
@@ -14025,7 +14030,7 @@ function openContestCall(item){
 /* ----- report a sale or save ----- */
 function openContestReport(item){
   const modal = $("#modal"); modal.classList.remove("hidden");
-  const isPending = item && item.type === "Pending cancellation";
+  const isPending = item && (item.type === "Pending cancellation" || item.type === "Renewal due");
   const today = new Date(); const iso = today.getFullYear() + "-" +
     String(today.getMonth()+1).padStart(2,"0") + "-" + String(today.getDate()).padStart(2,"0");
   modal.innerHTML = `<div class="sheet">
@@ -14034,7 +14039,7 @@ function openContestReport(item){
       <label>What happened?</label>
       <select id="pcrType">
         ${item ? "" : `<option value="new_policy">New Progressive policy (${money(PC.rate_new)})</option>`}
-        ${isPending ? `<option value="save">Customer paid after I called (save, ${money(PC.rate_save)})</option>` : ""}
+        ${isPending ? `<option value="save">${item.type === "Renewal due" ? "Customer paid the renewal after I called" : "Customer paid after I called"} (save, ${money(PC.rate_save)})</option>` : ""}
         ${item ? `<option value="new_policy">Policy reinstated or rewritten with Progressive (${money(PC.rate_new)})</option>` : ""}
       </select>
       <label>Policy number</label><input id="pcrPol" value="${esc(item ? item.policy : "")}" autocomplete="off">
@@ -14087,6 +14092,69 @@ function openContestBoard(){
   modal.querySelector("#pcbDone").addEventListener("click", closeModal);
 }
 
+/* ----- Progressive Customer Search report (ForAgentsOnly): summary and upload, Braden and Belinda only ----- */
+function pcReportBox(R){
+  const today = new Date(); today.setHours(0,0,0,0);
+  let age = null;
+  if(R && R.date){ const m = String(R.date).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    age = Math.round((today - new Date(+m[1], +m[2]-1, +m[3])) / 86400000); }
+  const diff = R && R.prev_in_force != null ? R.in_force - R.prev_in_force : null;
+  const head = !R ? `<b>No Progressive report loaded yet.</b>`
+    : `<b>Progressive report, ${pcDate(R.date)}:</b> ${Number(R.in_force).toLocaleString("en-US")} auto policies in force`
+      + (diff != null ? ` (${diff >= 0 ? "+" : ""}${diff} since ${pcDate(R.prev_date)})` : "")
+      + ` &middot; ${R.cancel_pend} pending cancellations &middot; ${R.renewals_due} renewals due by the end of the contest`;
+  const stale = age == null || age > 3
+    ? `<div style="margin-top:4px;color:var(--bad)">${age == null ? "" : `This report is ${age} days old. `}Upload a fresh one so the call list picks up new pending cancellations, unpaid renewals and phone numbers.${age != null && age > 7 ? " Reports more than 7 days old are no longer used for the call list." : ""}</div>` : "";
+  return `<div class="pc-rules" style="margin-top:12px">${head}${stale}
+    <div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <button class="btn sm gold" id="pcRepBtn">Upload Progressive report</button>
+      <input type="file" id="pcRepFile" accept=".xlsx,.xls,.csv" class="hidden">
+      <span style="font-size:12px;color:var(--ink-3)">ForAgentsOnly customer search export (CustSearchReport&hellip;.xlsx)</span>
+    </div></div>`;
+}
+
+function pcLoadXlsxLib(){
+  if(window.XLSX) return Promise.resolve();
+  return new Promise((ok, bad) => {
+    const sc = document.createElement("script");
+    sc.src = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";
+    sc.onload = () => ok(); sc.onerror = () => bad(new Error("Could not load the spreadsheet reader. Check the internet connection and try again."));
+    document.head.appendChild(sc);
+  });
+}
+
+function pcWireUpload(modal){
+  const btn = modal.querySelector("#pcRepBtn"), inp = modal.querySelector("#pcRepFile");
+  if(!btn || !inp) return;
+  btn.addEventListener("click", () => inp.click());
+  inp.addEventListener("change", async () => {
+    const f = inp.files && inp.files[0]; if(!f) return;
+    btn.disabled = true; btn.textContent = "Reading...";
+    try{
+      await pcLoadXlsxLib();
+      const wb = XLSX.read(await f.arrayBuffer(), {type:"array"});
+      const raw = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {raw:true, defval:""});
+      const iso = v => {
+        if(typeof v === "number") return new Date(Date.UTC(1899, 11, 30) + Math.round(v * 86400000)).toISOString().slice(0,10);
+        const m = String(v).match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+        return m ? `${m[3]}-${m[1].padStart(2,"0")}-${m[2].padStart(2,"0")}` : String(v);
+      };
+      const rows = raw.map(r => { const o = {};
+        for(const k in r){ const v = r[k];
+          if(/^(Address|City|Zip)$/.test(k)) continue;   // street address is not needed or stored
+          o[k] = /Date$/.test(k) && v !== "" ? iso(v) : String(v); }
+        return o; });
+      if(!rows.length || !("Policy Number" in rows[0]) || !("Status" in rows[0]))
+        throw new Error("That file doesn't look like the Progressive customer search report.");
+      btn.textContent = `Loading ${rows.length.toLocaleString("en-US")} rows...`;
+      const res = await rpc("pc_contest_upload_report", {p_code:CODE, p_file:f.name, p_rows:rows});
+      toast(`Loaded the ${pcDate(res.snapshot_date)} report: ${Number(res.in_force).toLocaleString("en-US")} policies in force. The call list is updated.`);
+      openContestAdmin();
+    }catch(ex){ toast(ex.message); btn.disabled = false; btn.textContent = "Upload Progressive report"; }
+    inp.value = "";
+  });
+}
+
 /* ----- review (Braden and Belinda) ----- */
 async function openContestAdmin(){
   try{ PCADM = await rpc("pc_contest_admin", {p_code:CODE}); }
@@ -14106,7 +14174,12 @@ async function openContestAdmin(){
           ${yes(w.call_found, "Office call")}${w.call_found?` (${pcTime(w.call_at)}${w.call_agent?`, ${esc(w.call_agent)}`:""})`:""}
           &middot; ${yes(w.ivans_ok, "Progressive download match")}${w.ivans_tx?` (latest: ${esc(w.ivans_tx)})`:""}
           ${w.type === "save" ? ` &middot; ${yes(w.had_claim, "Claim")}` : ""}
-          ${w.cancelled_since ? ` &middot; <span class="pc-no">Cancelled since</span>` : ""}</div>
+          ${w.cancelled_since ? ` &middot; <span class="pc-no">Cancelled since</span>` : ""}
+          ${w.report_date ? ` &middot; Progressive report ${pcDate(w.report_date)}: ${w.report_status
+              ? (/Cancel Pend/.test(w.report_status) ? `<span class="pc-no">${esc(w.report_status)}</span>`
+                : /Renewal Quote/.test(w.report_status) ? `${esc(w.report_status)} (renewal not paid as of that report)`
+                : `<span class="pc-ok">${esc(w.report_status)}</span>`)
+              : `<span class="pc-no">not on report</span>`}` : ""}</div>
         ${w.type === "save" ? "" : `<div class="pc-meta">${w.quote
           ? (w.quote.mismatch
               ? `<span class="pc-no">TurboRater quote by ${esc(w.quote.agent || "someone else")}, not ${esc(w.agent)}</span>`
@@ -14146,6 +14219,7 @@ async function openContestAdmin(){
         <div><b>${money(s.contest_pending)}</b><span>Pending payouts</span></div>
       </div>
       <div class="pc-meta" style="font-size:12px;color:var(--ink-3)">Estimate: the ${pcDate(s.scorecard_as_of)} scorecard plus new business, minus cancellations that took effect, from the IVANS download. Visible only to Braden and Belinda.</div>
+      ${pcReportBox(A.report)}
       <h4 class="pc-sec">Waiting for review (${A.queue.length})</h4>${q}
       ${done ? `<h4 class="pc-sec">Recently decided</h4><table class="pc-tbl">
         <tr><th>Agent</th><th>Type</th><th>Policy</th><th>Amount</th><th>Status</th></tr>${done}</table>` : ""}
@@ -14155,6 +14229,7 @@ async function openContestAdmin(){
   const close = () => { closeModal(); loadContest(); };
   modal.querySelector("#pcaClose").addEventListener("click", close);
   modal.querySelector("#pcaDone").addEventListener("click", close);
+  pcWireUpload(modal);
   modal.querySelectorAll("[data-rv]").forEach(b => b.addEventListener("click", async () => {
     const ok = b.dataset.rv === "1";
     const note = ok ? null : prompt("Reason for rejecting (the agent will see this):");
