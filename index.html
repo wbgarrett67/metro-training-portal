@@ -10159,6 +10159,7 @@ const socWhen = ts => {
   if(!ts) return "—";
   const d = new Date(String(ts).replace(" ","T").replace(/([+-]\d\d)$/,"$1:00"));
   if(isNaN(d)) return String(ts);
+  if(d.getUTCFullYear() >= 2099) return "On the bench · not scheduled";  /* approved Spanish extras held back (1-in-10 rule) */
   return d.toLocaleDateString("en-US",{timeZone:"America/Chicago",weekday:"short",month:"long",day:"numeric",year:"numeric"})
     + " · " + d.toLocaleTimeString("en-US",{timeZone:"America/Chicago",hour:"numeric",minute:"2-digit"});
 };
