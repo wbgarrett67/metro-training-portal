@@ -1682,10 +1682,12 @@ async function loadTrust(){
 async function loadAudit(){
   try{ AUDIT = await rpc("audit_daily_log",{p_code:CODE}); }
   catch(e){ AUDIT = {error:e.message, items:[], days:[], coverage:{}}; }
-  // Payment Watch (7 November 2026) is owner-only: its subject is staff conduct.
+  // Payment Watch (7 November 2026): its subject is staff conduct. The owner and the people named in
+  // training_settings.payment_watch_people (Belinda, from 11 December 2026) see it; the server decides.
   PW = null;
-  if(ME && ME.role === "owner"){
-    try{ PW = await rpc("payment_watch_list",{p_code:CODE}); }catch(e){ PW = {error:String(e.message||e)}; }
+  if(ME && (ME.role === "owner" || ME.role === "manager")){
+    try{ PW = await rpc("payment_watch_list",{p_code:CODE}); }
+    catch(e){ const m = String(e.message||e); PW = /NO_ACCESS/.test(m) ? null : {error:m}; }
   }
 }
 
@@ -1725,7 +1727,7 @@ function pwCard(){
   const tbl = rows => `<div style="overflow-x:auto"><table class="fin-t"><thead><tr><th>Customer</th><th>Agent</th>
      <th>File opened</th><th>Why it is here</th><th></th></tr></thead><tbody>${rows.map(pwRow).join("")}</tbody></table></div>`;
   return `<div class="card fin-pad" style="margin-bottom:16px;border-left:4px solid var(--gold)">
-    <p class="fin-h">Payment Watch <span class="tsub">· visible to you only</span></p>
+    <p class="fin-h">Payment Watch <span class="tsub">· visible to Braden and Belinda only</span></p>
     <p class="fin-sub2">Leads for staff theft. Cash taken and never posted: a file opened with nothing receipted, then a
       cancellation, a late payment by the same agent, a carrier printout in place of a receipt, or a customer saying they
       already paid. Other schemes: contact details changed before a cancellation (refund diversion), an agent's
