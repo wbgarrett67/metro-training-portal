@@ -1682,13 +1682,16 @@ async function loadTrust(){
 async function loadAudit(){
   try{ AUDIT = await rpc("audit_daily_log",{p_code:CODE}); }
   catch(e){ AUDIT = {error:e.message, items:[], days:[], coverage:{}}; }
-  // Payment Watch (7 November 2026): its subject is staff conduct. The owner and the people named in
-  // training_settings.payment_watch_people (Belinda, from 11 December 2026) see it; the server decides.
-  PW = null;
+}
+// Payment Watch (7 November 2026): its subject is staff conduct. The owner and the people named in
+// training_settings.payment_watch_people (Belinda, from 11 December 2026) see it; the server decides.
+// Its own tab since December 23, 2026; it used to sit above the Daily Log Audit.
+async function loadPW(){
+  PW = {loading:true};
   if(ME && (ME.role === "owner" || ME.role === "manager")){
     try{ PW = await rpc("payment_watch_list",{p_code:CODE}); }
-    catch(e){ const m = String(e.message||e); PW = /NO_ACCESS/.test(m) ? null : {error:m}; }
-  }
+    catch(e){ const m = String(e.message||e); PW = /NO_ACCESS/.test(m) ? {none:true} : {error:m}; }
+  } else PW = {none:true};
 }
 
 /* Payment Watch: leads for the "cash taken, offline receipt, never posted" scheme found on
@@ -1721,7 +1724,8 @@ function pwRow(h){
     <td style="white-space:nowrap">${["cleared","confirmed","not_an_issue"].map(s=>`<button class="btn line sm" data-pwid="${h.id}" data-pwst="${s}">${s==="cleared"?"Cleared":s==="confirmed"?"Confirmed":"Not an issue"}</button>`).join(" ")}</td></tr>`;
 }
 function pwCard(){
-  if(!PW) return "";
+  if(!PW || PW.loading) return `<div class="card fin-pad"><div class="empty">Loading…</div></div>`;
+  if(PW.none) return `<div class="card fin-pad"><div class="empty">Payment Watch is limited to Braden and Belinda.</div></div>`;
   if(PW.error) return `<div class="card fin-pad" style="margin-bottom:16px"><b>Payment Watch</b><div class="tsub">${esc(PW.error)}</div></div>`;
   const fresh = PW.new || [], hist = PW.strong_history || [], ag = PW.by_agent || [];
   const tbl = rows => `<div style="overflow-x:auto"><table class="fin-t"><thead><tr><th>Customer</th><th>Agent</th>
@@ -2024,6 +2028,8 @@ const MGR_NAV = [
   {key:"financial", label:"Financial Management", show:()=>finHasFin(), items:[
     {tab:"fin", sub:"audit",    label:"Daily Log Audit", show:()=>finHasTrust()},
     {tab:"fin", sub:"trust",    label:"Premium Trust",   show:()=>finHasTrust()},
+    {tab:"fin", sub:"pwatch",   label:"Payment Watch",   show:()=>pwCanSee(),
+     badge:()=>PW && PW.new ? PW.new.length : 0},
     {tab:"fin", sub:"revenue",  label:"Revenue by office"},
     {tab:"fin", sub:"carriers", label:"Carriers"},
     {tab:"fin", sub:"pl",       label:"Full P&L",        show:()=>finHasPL()},
@@ -2112,6 +2118,7 @@ async function navLoad(it){
     if(it.sub === "fees"  && !FEE)   await loadFee();
     if(it.sub === "trust" && !TRUST) await loadTrust();
     if(it.sub === "audit" && !AUDIT) await loadAudit();
+    if(it.sub === "pwatch"&& !PW)    await loadPW();
     if(it.sub === "quotes"&& !QUOTES)await loadQuotes();
     if(it.sub === "carriers"){
       if(!CARR) await loadCarriers();
@@ -2235,10 +2242,11 @@ function mgrFin(){
   if(finSub === "office") finSub = "revenue";   // retired: the scope selector replaced it
   if(finSub === "trust" && !finHasTrust()) finSub = "revenue";
   if(finSub === "audit" && !finHasTrust()) finSub = "revenue";
+  if(finSub === "pwatch" && !pwCanSee()) finSub = "revenue";
   if(finSub === "quotes" && !finHasFin()) finSub = "revenue";
   ({revenue:finRevenue, fees:finFees, carriers:finCarriers, programs:finPrograms,
     coverage:finCoverage, pl:finPL, trust:finTrust, audit:finAudit,
-    quotes:finQuotes})[finSub]();
+    pwatch:finPW, quotes:finQuotes})[finSub]();
 }
 
 function finAgency(){
@@ -4217,6 +4225,26 @@ function dlaDeposits(rows, amount){
     </tbody></table></div>`;
 }
 
+/* Payment Watch tab. The server decides who may read it; the tab shows for the owner and
+   managers with Premium Trust access, and anyone the server refuses sees a one-line note. */
+function pwCanSee(){ return !!(ME && (ME.role === "owner" || ME.role === "manager") && finHasTrust()); }
+function finPW(){
+  const el = $("#finBody");
+  if(!PW){ el.innerHTML = pwCard(); loadPW().then(()=>{ if(finSub==="pwatch") finPW(); }); return; }
+  el.innerHTML = pwCard();
+  el.querySelectorAll("[data-pwid]").forEach(b=>b.addEventListener("click", async ()=>{
+    const st = b.dataset.pwst;
+    const note = prompt(st==="confirmed" ? "What did you confirm? (customer, carrier, amount)"
+                      : "Short note on why this is cleared:", "");
+    if(note === null) return;
+    try{
+      await rpc("payment_watch_decide",{p_code:CODE, p_id:b.dataset.pwid, p_status:st, p_note:note});
+      PW = await rpc("payment_watch_list",{p_code:CODE});
+      finPW();
+    }catch(e){ toast(e.message); }
+  }));
+}
+
 function finAudit(){
   const el = $("#finBody");
   if(!AUDIT){ el.innerHTML = `<div class="card fin-pad"><div class="empty">Loading…</div></div>`; return; }
@@ -4243,7 +4271,7 @@ function finAudit(){
     g.rows.push(d);
   });
 
-  el.innerHTML = `${pwCard()}
+  el.innerHTML = `
     <div class="card fin-pad" style="margin-bottom:16px">
       <p class="fin-h">Where the audit stands</p>
       <p class="fin-sub2">Money orders receipted across the counter against what reached the
@@ -4378,17 +4406,6 @@ function finAudit(){
         </tbody></table></div>`}
     </div>`;
 
-  el.querySelectorAll("[data-pwid]").forEach(b=>b.addEventListener("click", async ()=>{
-    const st = b.dataset.pwst;
-    const note = prompt(st==="confirmed" ? "What did you confirm? (customer, carrier, amount)"
-                      : "Short note on why this is cleared:", "");
-    if(note === null) return;
-    try{
-      await rpc("payment_watch_decide",{p_code:CODE, p_id:b.dataset.pwid, p_status:st, p_note:note});
-      PW = await rpc("payment_watch_list",{p_code:CODE});
-      finAudit();
-    }catch(e){ toast(e.message); }
-  }));
   el.querySelectorAll("[data-aexp]").forEach(b=>b.addEventListener("click", ()=>{
     const k = b.dataset.aexp;
     if(auditOpen.has(k)) auditOpen.delete(k); else auditOpen.add(k);
@@ -7402,6 +7419,7 @@ function renderManager(){
   if(mgrTab === "ctrend" && !finHasFin()) mgrTab = "home";
   if(mgrTab === "mxact"  && !finHasPL()) mgrTab = "home";
   if(mgrTab === "fin" && (finSub === "trust" || finSub === "audit") && !finHasTrust()) finSub = "revenue";
+  if(mgrTab === "fin" && finSub === "pwatch" && !pwCanSee()) finSub = "revenue";
   if(mgrTab === "fin" && finSub === "pl" && !finHasPL()) finSub = "revenue";
   if(mgrTab === "home") mgrCat = null;
   // Categories were reorganised on 22 September; a browser holding "revenue" or
