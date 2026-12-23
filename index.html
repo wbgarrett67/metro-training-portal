@@ -2042,7 +2042,8 @@ const MGR_NAV = [
      feeds rather than rebuilt by hand. Same visibility as Financial Management; the real gate
      is training_fin_gate(p_code,'revenue') inside book_estimate(). */
   {key:"book", label:"Book of Business", show:()=>finHasFin(), items:[
-    {tab:"book", label:"Carriers and premium"}]},
+    {tab:"book", label:"Carriers and premium"},
+    {tab:"ctrend", label:"Carrier trends"}]},
 
   /* Social Media Advertising, added December 2, 2026. The Facebook and Instagram ads the
      marketing autopilot posts. Visibility, set by Braden: him, Belinda and Betty Jane, the
@@ -2094,6 +2095,7 @@ async function navLoad(it){
   if(it.tab === "social")              await loadSocial();   // always fresh: posts go out on their own
   if(it.tab === "socstats")            await loadSocStats(); // always fresh: results are pulled twice a day
   if(it.tab === "book"     && !BOOK)   await loadBook();
+  if(it.tab === "ctrend"   && !CTREND) await loadCtrend();
   if(it.tab === "mxact"    && !MXACT)  await loadMxact();
   if(it.tab === "content"  && !CAT) await loadCatalog();
   if(it.tab === "ce"       && !CE)  await loadCE();
@@ -7397,6 +7399,7 @@ function renderManager(){
   if(mgrTab === "social" && !finHasPL()) mgrTab = "home";
   if(mgrTab === "socstats" && !finHasPL()) mgrTab = "home";
   if(mgrTab === "book"   && !finHasFin()) mgrTab = "home";
+  if(mgrTab === "ctrend" && !finHasFin()) mgrTab = "home";
   if(mgrTab === "mxact"  && !finHasPL()) mgrTab = "home";
   if(mgrTab === "fin" && (finSub === "trust" || finSub === "audit") && !finHasTrust()) finSub = "revenue";
   if(mgrTab === "fin" && finSub === "pl" && !finHasPL()) finSub = "revenue";
@@ -7407,7 +7410,7 @@ function renderManager(){
   ({home:mgrHome, roster:mgrRoster, ce:mgrCE, content:mgrContent, tracks:mgrTracks,
     activity:mgrActivity, add:mgrAdd, calls:mgrCall, feedback:mgrFeedback,
     partners:mgrPartners, tips:mgrTips, fin:mgrFin, ret:mgrRet, esign:mgrEsign,
-    health:mgrHealth, mxact:mgrMxact, progress:mgrProgress, book:mgrBook,
+    health:mgrHealth, mxact:mgrMxact, progress:mgrProgress, book:mgrBook, ctrend:mgrCtrend,
     social:mgrSocial, socstats:mgrSocStats})[mgrTab]();
 }
 
@@ -10086,6 +10089,185 @@ function mgrBook(){
 
   const sel = $("#bookOffice");
   if(sel) sel.addEventListener("change", () => { BOOK_OFFICE = sel.value; mgrBook(); });
+}
+
+/* ================= Carrier trends =================
+   Added December 23, 2026. Braden asked for the Progressive Account Production Report (policies,
+   premium, loss ratio, new business, quarterly trend) to live in the Portal, built so that other
+   carriers' production reports can sit beside it as they arrive and show how each carrier moves the
+   agency as a whole. carrier_trends() returns every carrier that has a report in
+   carrier_production_metric, plus each carrier's figure from the Book of Business so its share of the
+   agency is visible. A carrier with no report yet is listed at the bottom. Same visibility as
+   Book of Business; the real gate is training_fin_gate(p_code,'revenue') inside carrier_trends(). */
+let CTREND = null;
+
+async function loadCtrend(){
+  try{ CTREND = await rpc("carrier_trends",{p_code:CODE}); }
+  catch(e){ CTREND = {error:e.message, carriers:[], book_carriers:[]}; }
+}
+
+function ctDate(d){
+  if(!d) return "—";
+  const x = new Date(String(d).slice(0,10) + "T12:00:00");
+  return x.toLocaleDateString("en-US",{month:"long", day:"numeric", year:"numeric"});
+}
+function ctMonth(p){
+  if(!p || !/^\d{4}-\d{2}/.test(p)) return "";
+  const x = new Date(p.slice(0,7) + "-15T12:00:00");
+  return x.toLocaleDateString("en-US",{month:"long", year:"numeric"});
+}
+const CT_NAMES = {PROGRESSIVE:"Progressive", TRADERS:"Traders", CCA:"CCA", USIC:"United Security", EQUITY:"Equity",
+  NATGEN:"National General", ASSURANCE:"AssuranceAmerica", FALCON:"Falcon", HALLMARK:"Hallmark"};
+const ctName = (code, carrier) => CT_NAMES[code] || String(carrier||code||"").replace(/\s*\(.*?\)\s*/g," ").trim();
+const ctNum = v => (v===null||v===undefined||isNaN(+v)) ? "—" : (+v).toLocaleString("en-US");
+const ctSigned = v => (v===null||v===undefined||isNaN(+v)) ? "—" : ((+v>0?"+":"") + (+v).toLocaleString("en-US"));
+const ctSignedMoney = v => (v===null||v===undefined||isNaN(+v)) ? "—" : ((+v<0?"−":"+") + money0(Math.abs(+v)));
+const ctPct = v => (v===null||v===undefined||isNaN(+v)) ? "—" : (+v) + "%";
+const ctSignedPct = v => (v===null||v===undefined||isNaN(+v)) ? "—" : ((+v>0?"+":"") + (+v) + "%");
+const ctTone = v => (v===null||v===undefined||isNaN(+v)||+v===0) ? "var(--ink)" : (+v > 0 ? "var(--ok)" : "var(--bad)");
+const CT_LINE = {"Personal Lines Auto":"Auto", "Property":"Property (renters, home)", "Special Lines":"Special lines (motorcycle, RV, boat)",
+  "Total Personal Lines":"Personal lines total", "Bundled":"Bundled (auto + home/renters)", "Commercial Lines":"Commercial", "Total":"All lines"};
+const ctLine = l => CT_LINE[l] || l;
+
+/* Policies in force by quarter, as a plain line chart. */
+function ctChart(quarters){
+  const series = (quarters||[]).filter(q => q.line === "Total" || q.line === "Personal Lines Auto");
+  if(!series.length) return "";
+  const labels = series[0].points.map(p => p.q);
+  const all = series.flatMap(s => s.points.map(p => +p.v));
+  const lo = Math.floor(Math.min(...all) / 100) * 100, hi = Math.ceil(Math.max(...all) / 100) * 100;
+  const W = 720, H = 240, L = 48, Rm = 16, T = 16, B = 34;
+  const x = i => L + i * (W - L - Rm) / Math.max(1, labels.length - 1);
+  const y = v => T + (hi - v) * (H - T - B) / Math.max(1, hi - lo);
+  const colors = {"Total":"var(--navy)", "Personal Lines Auto":"var(--gold)"};
+  const grid = [];
+  for(let v = lo; v <= hi; v += 100){
+    grid.push(`<line x1="${L}" x2="${W-Rm}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="1"/>
+      <text x="${L-8}" y="${y(v)+4}" text-anchor="end" font-size="11" fill="var(--ink-3)">${v.toLocaleString("en-US")}</text>`);
+  }
+  const lines = series.map(s => {
+    const pts = s.points.map((p,i) => `${x(i)},${y(+p.v)}`).join(" ");
+    const last = s.points[s.points.length-1];
+    return `<polyline points="${pts}" fill="none" stroke="${colors[s.line]}" stroke-width="2.5" stroke-linejoin="round"/>
+      ${s.points.map((p,i) => `<circle cx="${x(i)}" cy="${y(+p.v)}" r="3" fill="${colors[s.line]}"><title>${esc(ctLine(s.line))} ${esc(p.q)}: ${ctNum(p.v)}</title></circle>`).join("")}
+      <text x="${x(s.points.length-1)}" y="${y(+last.v)-9}" text-anchor="end" font-size="12" font-weight="700" fill="${colors[s.line]}">${ctNum(last.v)}</text>`;
+  }).join("");
+  const xl = labels.map((q,i) => `<text x="${x(i)}" y="${H-12}" text-anchor="middle" font-size="11" fill="var(--ink-3)">${esc(q.replace(/^(\d\d)(Q\d)$/, "$2 ’$1"))}</text>`).join("");
+  const key = series.map(s => `<span style="display:inline-flex;align-items:center;gap:6px;margin-right:16px;font-size:13px;color:var(--ink-2)">
+      <span style="width:14px;height:3px;background:${colors[s.line]};display:inline-block"></span>${esc(ctLine(s.line))}</span>`).join("");
+  return `<div style="margin-top:6px">${key}</div>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;height:auto;display:block" role="img" aria-label="Policies in force by quarter">${grid.join("")}${lines}${xl}</svg>`;
+}
+
+function mgrCtrend(){
+  const body = $("#mgrBody");
+  if(!CTREND){ body.innerHTML = `<div class="card fin-pad"><div class="empty">Loading…</div></div>`; return; }
+  if(CTREND.error){ body.innerHTML = `<div class="card fin-pad"><div class="empty">${esc(CTREND.error)}</div></div>`; return; }
+
+  const TH = "padding:9px 12px;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:#fff;background:var(--navy);font-weight:700";
+  const TD = "padding:9px 12px;border-bottom:1px solid var(--line);font-size:14px;color:var(--ink)";
+  const R  = ";text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap";
+  const TABLE = "width:100%;border-collapse:collapse;border:1px solid var(--line);border-radius:8px;overflow:hidden";
+  const stripe = i => i % 2 ? "var(--bg)" : "#fff";
+  const tile = (big, small, tone) => `<div style="flex:1 1 130px;min-width:130px;padding:14px 16px;border:1px solid var(--line);border-radius:8px;background:#fff">
+      <div style="font-size:24px;font-weight:700;color:${tone||"var(--ink)"};font-variant-numeric:tabular-nums">${big}</div>
+      <div style="font-size:13px;color:var(--ink-3);margin-top:2px">${small}</div></div>`;
+  const tot = CTREND.book_totals || {};
+
+  const cards = (CTREND.carriers || []).map(c => {
+    const name = ctName(c.carrier_code, (c.book||{}).carrier);
+    const byLine = {}; (c.lines||[]).forEach(l => byLine[l.line] = l);
+    const pl = byLine["Total Personal Lines"] || {}, au = byLine["Personal Lines Auto"] || {}, co = byLine["Commercial Lines"] || {};
+    const allQ = ((c.quarters||[]).find(q => q.line === "Total") || {points:[]}).points;
+    const allPif = allQ.length ? allQ[allQ.length-1].v : null;
+    const bk = c.book || {};
+    const polShare = tot.policies ? Math.round(+bk.policies / +tot.policies * 100) : null;
+    const premShare = tot.premium ? Math.round(+bk.premium / +tot.premium * 100) : null;
+
+    const lineRows = (c.lines||[]).filter(l => l.line !== "Bundled").map((l,i) => {
+      const bold = l.line === "Total Personal Lines" ? ";font-weight:700" : "";
+      return `<tr style="background:${stripe(i)}">
+        <td style="${TD}${bold}">${esc(ctLine(l.line))}</td>
+        <td style="${TD}${R}${bold}">${ctNum(l.pif)}</td>
+        <td style="${TD}${R};color:${ctTone(l.pif_change)}">${ctSigned(l.pif_change)}${l.pif_change_pct!==null&&l.pif_change_pct!==undefined ? ` (${ctSignedPct(l.pif_change_pct)})` : ""}</td>
+        <td style="${TD}${R}${bold}">${money0(l.written_premium)}</td>
+        <td style="${TD}${R};color:${ctTone(l.wp_change)}">${ctSignedMoney(l.wp_change)}${l.wp_change_pct!==null&&l.wp_change_pct!==undefined ? ` (${ctSignedPct(l.wp_change_pct)})` : ""}</td>
+        <td style="${TD}${R}">${ctPct(l.loss_ratio)}</td></tr>`;
+    }).join("");
+
+    const nb = (c.new_business||[]).filter(n => (+n.ytd_quotes||0) > 0 || (+n.ytd_apps||0) > 0);
+    const month = (nb.find(n => n.month) || {}).month;
+    const nbRows = nb.map((n,i) => {
+      const conv = (+n.ytd_quotes) ? Math.round(+n.ytd_apps / +n.ytd_quotes * 100) + "%" : "—";
+      const hasM = n.month_apps !== null && n.month_apps !== undefined;
+      const mconv = (+n.month_quotes && hasM) ? " · " + Math.round(+n.month_apps / +n.month_quotes * 100) + "%" : "";
+      return `<tr style="background:${stripe(i)}">
+        <td style="${TD}">${esc(ctLine(n.line))}</td>
+        <td style="${TD}${R}">${ctNum(n.ytd_quotes)}</td>
+        <td style="${TD}${R}">${ctNum(n.ytd_apps)}</td>
+        <td style="${TD}${R};font-weight:700">${conv}</td>
+        <td style="${TD}${R};color:${ctTone(n.ytd_quotes_chg)}">${ctSignedPct(n.ytd_quotes_chg)}</td>
+        <td style="${TD}${R}">${ctNum(n.month_quotes)} / ${hasM ? ctNum(n.month_apps) : "—"}${mconv}</td></tr>`;
+    }).join("");
+
+    const lrYears = [...new Set((c.loss_ratio_years||[]).map(r => r.year))].sort();
+    const lrLines = [...new Set((c.loss_ratio_years||[]).map(r => r.line))];
+    const lrRows = lrLines.map((ln,i) => `<tr style="background:${stripe(i)}"><td style="${TD}">${esc(ctLine(ln))}</td>${
+      lrYears.map(y => { const r = (c.loss_ratio_years||[]).find(z => z.line===ln && z.year===y); return `<td style="${TD}${R}">${r ? ctPct(r.v) : "—"}</td>`; }).join("")}</tr>`).join("");
+    const pyRow = (c.premium_years||[]).length ? `<tr style="background:var(--gold-soft)"><td style="${TD};font-weight:700">Written premium, all lines</td>${
+      lrYears.map(y => { const r = (c.premium_years||[]).find(z => z.year===y); return `<td style="${TD}${R};font-weight:700">${r ? money0(r.v) : "—"}</td>`; }).join("")}</tr>` : "";
+
+    return `<div class="card fin-pad" style="margin-bottom:16px">
+      <p class="fin-h" style="margin:0">${esc(name)}</p>
+      <p class="tsub" style="margin:4px 0 14px">Carrier report as of ${esc(ctDate(c.as_of))}</p>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;max-width:900px">
+        ${tile(ctNum(pl.pif), "Personal lines policies")}
+        ${tile(ctNum(au.pif), "Auto policies")}
+        ${tile(ctNum(co.pif), "Commercial policies")}
+        ${tile(ctPct(pl.loss_ratio), "Personal lines loss ratio, year to date", (+pl.loss_ratio > 62) ? "var(--bad)" : "var(--ink)")}
+        ${polShare !== null ? tile(polShare + "%", "Share of agency policies") : ""}
+        ${premShare !== null ? tile(premShare + "%", "Share of agency premium") : ""}
+      </div>
+
+      <p style="margin:22px 0 6px;font-weight:700;color:var(--ink)">Policies in force by quarter${allPif!==null ? ` <span class="tsub" style="font-weight:400">· ${ctNum(allPif)} across all lines</span>` : ""}</p>
+      ${ctChart(c.quarters)}
+
+      <p style="margin:22px 0 8px;font-weight:700;color:var(--ink)">By line, year to date</p>
+      <div style="overflow-x:auto;max-width:900px"><table style="${TABLE}">
+        <thead><tr><th style="${TH};text-align:left">Line</th><th style="${TH};text-align:right">Policies</th>
+          <th style="${TH};text-align:right">Change this year</th><th style="${TH};text-align:right">Written premium</th>
+          <th style="${TH};text-align:right">Change vs last year</th><th style="${TH};text-align:right">Loss ratio</th></tr></thead>
+        <tbody>${lineRows}</tbody></table></div>
+
+      ${nbRows ? `<p style="margin:22px 0 8px;font-weight:700;color:var(--ink)">New business, year to date</p>
+      <div style="overflow-x:auto;max-width:900px"><table style="${TABLE}">
+        <thead><tr><th style="${TH};text-align:left">Line</th><th style="${TH};text-align:right">Quotes</th>
+          <th style="${TH};text-align:right">Sold</th><th style="${TH};text-align:right">Close rate</th>
+          <th style="${TH};text-align:right">Quotes vs last year</th><th style="${TH};text-align:right">${month ? esc(ctMonth(month)) : "Latest month"}<br><span style="font-weight:400;letter-spacing:0;text-transform:none">quotes / sold · close</span></th></tr></thead>
+        <tbody>${nbRows}</tbody></table></div>` : ""}
+
+      ${lrRows ? `<p style="margin:22px 0 8px;font-weight:700;color:var(--ink)">Loss ratio and premium by year</p>
+      <div style="overflow-x:auto;max-width:640px"><table style="${TABLE}">
+        <thead><tr><th style="${TH};text-align:left">Line</th>${lrYears.map(y => `<th style="${TH};text-align:right">${esc(y)}</th>`).join("")}</tr></thead>
+        <tbody>${lrRows}${pyRow}</tbody></table></div>` : ""}
+    </div>`;
+  }).join("");
+
+  const waiting = (CTREND.book_carriers || []).filter(b => !b.has_report && (+b.policies > 0)).slice(0, 12);
+  const waitRows = waiting.map((b,i) => `<tr style="background:${stripe(i)}">
+      <td style="${TD}">${esc(ctName(b.code, b.carrier))}</td>
+      <td style="${TD}${R}">${ctNum(b.policies)}</td>
+      <td style="${TD}${R}">${money0(b.premium)}</td>
+      <td style="${TD}${R}">${tot.premium ? ((+b.premium||0)/+tot.premium*100).toFixed(1) + "%" : "—"}</td></tr>`).join("");
+
+  body.innerHTML = `${cards || `<div class="card fin-pad"><div class="empty">No carrier production reports loaded yet.</div></div>`}
+    ${waitRows ? `<div class="card fin-pad">
+      <p class="fin-h" style="margin:0">Other carriers</p>
+      <p class="tsub" style="margin:4px 0 12px">No production report loaded yet. Figures are from the Book of Business.</p>
+      <div style="overflow-x:auto;max-width:760px"><table style="${TABLE}">
+        <thead><tr><th style="${TH};text-align:left">Carrier</th><th style="${TH};text-align:right">Active policies</th>
+          <th style="${TH};text-align:right">Annual premium</th><th style="${TH};text-align:right">Share of premium</th></tr></thead>
+        <tbody>${waitRows}</tbody></table></div></div>` : ""}`;
 }
 
 /* ================= Social Media Advertising =================================
